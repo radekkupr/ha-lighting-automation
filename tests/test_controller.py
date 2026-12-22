@@ -185,6 +185,42 @@ async def test_manual_on(world: World, off_manual) -> None:
     assert bool(world.lit()) is not off_manual
 
 
+async def test_manual_on_beside_automatic(world: World) -> None:
+    """A light relit by hand stays on while the automatic one goes off."""
+    await world.start(automation(off_manual=False))
+    await world.set(M1, "on")
+    await world.set("light.a", "off", **COLOR)
+    await world.set("light.a", "on", **COLOR)
+    await world.set(M1, "off")
+    await world.wait(121)
+    assert world.lit() == ["a"]
+
+
+async def test_motion_while_switching_off(world: World) -> None:
+    """Motion counts even if the bulb has not reported going off yet."""
+    await world.start(automation(lights=["light.a"]))
+    await world.set(M1, "on")
+    await world.set(M1, "off")
+    async_mock_service(world.hass, "light", "turn_off")
+    await world.wait(121)
+    world.take()
+    await world.set(M1, "on")
+    assert [call[0] for call in world.take()] == ["turn_on"]
+
+
+async def test_adjusted_color_is_not_trusted(world: World) -> None:
+    """A colour changed by hand is corrected again at the next start."""
+    await world.start(automation(lights=["light.a"]))
+    await world.set(M1, "on")
+    await world.wait(11)
+    await world.set("light.a", "on", **COLOR, color_temp_kelvin=6500)
+    await world.set("light.a", "off", **COLOR)
+    await world.set(M1, "off")
+    world.take()
+    await world.set(M1, "on")
+    assert [call[1]["brightness"] for call in world.take()] == [5, 255]
+
+
 async def test_no_flash_of_previous_color(world: World) -> None:
     """An unknown colour is corrected while dim; a known one comes on at once."""
     await world.start(automation(lights=["light.a"]))

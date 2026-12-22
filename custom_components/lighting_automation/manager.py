@@ -60,7 +60,7 @@ class Manager:
             old.async_stop()
         if self._started and config["enabled"]:
             controller = Controller(
-                self.hass, config, self.zigbee, old.origin if old else None
+                self.hass, config, self.zigbee, old.manual if old else None
             )
             self.controllers[config["id"]] = controller
             await controller.async_start()

@@ -50,9 +50,6 @@ from .zigbee2mqtt import Zigbee2Mqtt
 
 _LOGGER = logging.getLogger(__name__)
 
-AUTO = "auto"
-MANUAL = "manual"
-
 
 def _color_params(color: str, state: State) -> dict[str, Any]:
     """Return the color part of a light.turn_on call for this light."""
@@ -73,7 +70,11 @@ def _has_color(state: State) -> bool:
 
 def _shown_color(state: State) -> Any:
     attributes = state.attributes
-    return attributes.get(ATTR_COLOR_MODE), attributes.get("xy_color")
+    return (
+        attributes.get(ATTR_COLOR_MODE),
+        attributes.get("color_temp_kelvin"),
+        attributes.get("xy_color"),
+    )
 
 
 class Controller:
@@ -84,13 +85,14 @@ class Controller:
         hass: HomeAssistant,
         config: dict[str, Any],
         zigbee: Zigbee2Mqtt,
-        origin: str | None = None,
+        manual: set[str] | None = None,
     ) -> None:
-        """Initialize. The origin survives when an automation is edited."""
+        """Initialize. Lights lit by hand are remembered across an edit."""
         self.hass = hass
         self.config = config
         self.error: str | None = None
-        self.origin = origin
+        # Lit lights that a person switched on; None until known.
+        self.manual = manual
         self._zigbee = zigbee
         self._scene: int | None = None
         # Scene chosen by the "next" action until the next period or switch-off.
@@ -100,7 +102,10 @@ class Controller:
         self._ready: dict[str, str] = {}
         # Lights that were told to come on but may not have reported it yet.
         self._starting: set[str] = set()
-        self._commanded = float("-inf")
+        # Lights told to go off that have not reported it yet.
+        self._stopping: set[str] = set()
+        # Until when a change of a light is taken for the result of our command.
+        self._commanded: dict[str, float] = {}
         self._generation = 0
         self._timer: CALLBACK_TYPE | None = None
         self._prepare_timer: CALLBACK_TYPE | None = None
@@ -141,12 +146,10 @@ class Controller:
                 _LOGGER.warning(
                     "%s: cannot listen to the button: %s", self.config["name"], err
                 )
-        if self._lit():
-            self.origin = self.origin or MANUAL
-            if not any(self._active.values()):
-                self._start_timer()
-        else:
-            self.origin = None
+        lit = set(self._lit())
+        self.manual = lit if self.manual is None else self.manual & lit
+        if lit and not any(self._active.values()):
+            self._start_timer()
         self.async_schedule_prepare()
 
     @callback
@@ -175,8 +178,8 @@ class Controller:
         return [
             light
             for light in self.config["lights"]
-            if self.hass.states.is_state(light, STATE_OFF)
-            and light not in self._starting
+            if light not in self._starting
+            and (self.hass.states.is_state(light, STATE_OFF) or light in self._stopping)
         ]
 
     def _scene_now(self) -> int | None:
@@ -215,8 +218,6 @@ class Controller:
                 self._scene = self._scene_now()
                 unlit = self._unlit()
                 if unlit and (look := self._look()):
-                    if not self._lit():
-                        self.origin = AUTO
                     self._run(self._turn_on(unlit, look))
         elif motion["off_mode"] == "any" or not any(self._active.values()):
             self._start_timer()
@@ -238,7 +239,7 @@ class Controller:
         if action == "toggle":
             action = "off" if lit else "on"
         if action == "off":
-            self._run(self._turn_off())
+            self._run(self._turn_off(self.config["lights"]))
             return
         self._scene = self._scene_now()
         if action == "next":
@@ -246,7 +247,7 @@ class Controller:
             shown = self._override if self._override is not None else self._scene
             if lit:
                 self._override = 0 if shown is None else (shown + 1) % count
-        self.origin = MANUAL
+        self.manual.update(self.config["lights"])
         self._generation += 1
         look = self._look() or {**self.config["button"], "scene": None}
         self._run(self._turn_on(self.config["lights"], look))
@@ -258,10 +259,7 @@ class Controller:
     def _light_changed(self, event: Event[EventStateChangedData]) -> None:
         light = event.data["entity_id"]
         old, new = event.data["old_state"], event.data["new_state"]
-        ours = (
-            self.origin is not None
-            and time.monotonic() - self._commanded < COMMAND_WINDOW
-        )
+        ours = time.monotonic() < self._commanded.get(light, 0)
         was = old.state if old else None
         now = new.state if new else None
 
@@ -274,14 +272,20 @@ class Controller:
         if now == STATE_ON:
             if not ours:
                 self._ready.pop(light, None)
-                if len(self._lit()) == 1:
-                    self.origin = MANUAL
-                    if not any(self._active.values()):
-                        self._start_timer()
-        elif was == STATE_ON and not self._lit():
-            self.origin = None
-            self._override = None
-            self._cancel_timer()
+                self.manual.add(light)
+                if self.config["off_manual"] and not any(self._active.values()):
+                    self._start_timer()
+        elif was == STATE_ON:
+            if light in self._stopping:
+                # A command to come on again may already be under way.
+                self._stopping.discard(light)
+            else:
+                self._commanded.pop(light, None)
+            if light not in self._commanded:
+                self.manual.discard(light)
+            if not self._lit() and not self._starting:
+                self._override = None
+                self._cancel_timer()
         if now == STATE_OFF:
             self.async_schedule_prepare()
 
@@ -303,15 +307,23 @@ class Controller:
     @callback
     def _start_timer(self) -> None:
         self._cancel_timer()
-        if not self._lit() and self.origin is None:
-            return
-        if self.origin == MANUAL and not self.config["off_manual"]:
-            return
 
         @callback
         def expired(_now: datetime) -> None:
             self._timer = None
-            self._run(self._turn_off())
+            keep = set() if self.config["off_manual"] else self.manual
+            now = time.monotonic()
+            lights = [
+                light
+                for light in self.config["lights"]
+                if light not in keep
+                and (
+                    self.hass.states.is_state(light, STATE_ON)
+                    or now < self._commanded.get(light, 0)
+                )
+            ]
+            if lights:
+                self._run(self._turn_off(lights))
 
         self._timer = async_call_later(self.hass, self.config["delay"] * 60, expired)
 
@@ -321,18 +333,25 @@ class Controller:
             self._timer()
             self._timer = None
 
-    async def _turn_off(self) -> None:
+    async def _turn_off(self, lights: list[str]) -> None:
         self._generation += 1
         self._cancel_timer()
-        await self._call("light", "turn_off", {ATTR_ENTITY_ID: self.config["lights"]})
+        for light in lights:
+            self._commanded.pop(light, None)
+        self._stopping.update(
+            light for light in lights if self.hass.states.is_state(light, STATE_ON)
+        )
+        await self._call("light", "turn_off", {ATTR_ENTITY_ID: lights})
 
     # Switching on
 
     async def _turn_on(self, lights: list[str], look: dict[str, Any]) -> None:
         """Switch lights on without showing the colour they had before."""
-        self._commanded = time.monotonic()
+        until = time.monotonic() + COMMAND_WINDOW
+        targets = self.config["lights"] if look["scene"] else lights
+        self._commanded.update(dict.fromkeys(targets, until))
         if look["scene"]:
-            for light in self.config["lights"]:
+            for light in targets:
                 self._ready.pop(light, None)
             await self._call("scene", "turn_on", {ATTR_ENTITY_ID: look["scene"]})
             return
@@ -380,7 +399,8 @@ class Controller:
         """Move lit lights to another scene."""
         self._generation += 1
         fade = self.config["fade"]
-        self._commanded = time.monotonic() + fade
+        until = time.monotonic() + COMMAND_WINDOW + fade
+        self._commanded.update(dict.fromkeys(lights, until))
         if look["scene"]:
             for light in lights:
                 self._ready.pop(light, None)
