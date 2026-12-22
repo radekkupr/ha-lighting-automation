@@ -1,0 +1,788 @@
+/* Panel for Lighting Automation. Plain web component, no build step. */
+
+const DAY = 1440;
+const PRESSES = [
+  ["single", "Krátký stisk", /(^|_| )(single|short|press|click|on)(_|$| )/i],
+  ["double", "Dvojitý stisk", /double/i],
+  ["long", "Dlouhý stisk", /long|hold/i],
+];
+const ACTIONS = [
+  ["toggle", "Rozsvítit / zhasnout"],
+  ["on", "Rozsvítit"],
+  ["off", "Zhasnout"],
+  ["next", "Další scéna"],
+  ["none", "Nic"],
+];
+const STEPS = ["Světla", "Spouštěč", "Scény", "Zhasnutí"];
+const COLORS = [
+  ["Studená bílá", "k:6000", "#dfeaff"],
+  ["Neutrální bílá", "k:4000", "#fff0dc"],
+  ["Teplá bílá", "k:2700", "#ffd9a0"],
+  ["Svíčka", "k:2200", "#ffb066"],
+  ["Oranžová", "#ff7a1a", "#ff7a1a"],
+  ["Červená", "#e8321f", "#e8321f"],
+];
+const SERVER_ERRORS = {
+  overlap: "Některé scény se časově překrývají.",
+  not_loaded: "Integrace neběží. Zkontroluj ji v Nastavení, Zařízení a služby.",
+  unauthorized: "Nastavení může měnit jen správce.",
+};
+
+const esc = (value) =>
+  String(value ?? "").replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+const copy = (value) => JSON.parse(JSON.stringify(value));
+const css = (color) =>
+  COLORS.find((item) => item[1] === color)?.[2] ??
+  (/^#[0-9a-f]{6}$/i.test(color) ? color : "#ffd9a0");
+const clock = (minute) =>
+  `${String(Math.floor(minute / 60) % 24).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+const at = (time) => ({ type: "time", at: time });
+const sunset = (offset) => ({ type: "sunset", offset });
+
+const newAutomation = () => ({
+  name: "Nová automatizace",
+  enabled: true,
+  lights: [],
+  motion: {
+    enabled: true,
+    sensors: [],
+    on_mode: "any",
+    off_mode: "all",
+    lux: { enabled: false, sensor: null, min: 0, max: 50 },
+  },
+  button: {
+    enabled: false,
+    source: null,
+    press: {
+      single: { signal: null, action: "toggle" },
+      double: { signal: null, action: "next" },
+      long: { signal: null, action: "off" },
+    },
+    brightness: 70,
+    color: "k:2700",
+  },
+  scenes: [newScene("Den", at("07:00"), sunset(0), 100, "k:4000")],
+  fade: 30,
+  delay: 2,
+  off_manual: true,
+});
+const newScene = (name, start, end, brightness, color) => ({
+  name,
+  start,
+  end,
+  scene: null,
+  brightness,
+  color,
+});
+
+/* Same rules as schedule.py. */
+const minutes = (point, sun) => {
+  if (point.type === "sunset") return sun + Number(point.offset);
+  const [hours, mins] = point.at.split(":").map(Number);
+  return hours * 60 + mins;
+};
+const interval = ({ start, end }, sun) => {
+  if (sun.today === null && [start.type, end.type].includes("sunset")) return null;
+  const withinDay = [sun.earliest, sun.latest].some(
+    (value) => minutes(start, value) < minutes(end, value),
+  );
+  const first = minutes(start, sun.today ?? 0);
+  const last = minutes(end, sun.today ?? 0) + (withinDay ? 0 : DAY);
+  return first < last ? [first, last] : null;
+};
+const pieces = (scene, sun) => {
+  const period = interval(scene, sun);
+  if (!period) return [];
+  return [-DAY, 0, DAY]
+    .map((shift) => [
+      Math.max(0, period[0] + shift),
+      Math.min(DAY, period[1] + shift),
+    ])
+    .filter(([first, last]) => first < last);
+};
+const coverage = (scenes, sun) => {
+  const count = new Array(DAY).fill(0);
+  for (const scene of scenes)
+    for (const [first, last] of pieces(scene, sun))
+      for (let minute = first; minute < last; minute++) count[minute]++;
+  return { overlap: count.some((n) => n > 1), gap: count.some((n) => !n) };
+};
+
+const STYLE = `
+:host{display:block;height:100dvh;overflow:auto;container-type:inline-size;
+--bg:var(--primary-background-color,#fafafa);--card:var(--card-background-color,#fff);--ink:var(--primary-text-color,#1c1c1c);
+--mute:var(--secondary-text-color,#5d5d5d);--line:var(--divider-color,#dcdad6);--acc:var(--primary-color,#0277bd);
+--on:var(--text-primary-color,#fff);--soft:color-mix(in srgb,var(--acc) 14%,var(--card));--bad:var(--error-color,#b3261e);
+background:var(--bg);color:var(--ink);font:16px/1.5 var(--ha-font-family-body,Roboto,system-ui,sans-serif)}
+*{box-sizing:border-box;min-width:0}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 16px}
+button:hover{border-color:var(--acc)}
+button:disabled{opacity:.6;cursor:default}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.primary{background:var(--acc);color:var(--on);border-color:var(--acc);font-weight:500}
+.app{display:grid;grid-template-columns:256px minmax(0,1fr);min-height:100%}
+nav{background:var(--card);border-right:1px solid var(--line);padding:18px 12px;display:flex;flex-direction:column;gap:6px}
+nav b{font-size:20px;padding:0 10px 10px}
+nav button{text-align:left;border-color:transparent;background:none;width:100%}
+nav small,label small{display:block;color:var(--mute);font-size:13px}
+nav .current{background:var(--soft);border-color:var(--acc)}
+nav .add{border-color:var(--line);text-align:center;margin-top:8px}
+nav .menu{display:none}
+svg{width:24px;height:24px;fill:currentColor;display:block}
+main{padding:28px clamp(16px,3.5cqw,48px) 0;max-width:1060px;width:100%;display:flex;flex-direction:column}
+h1{font-size:32px;line-height:1.1;margin:0 0 6px}
+h2{font-size:20px;line-height:1.25;margin:28px 0 10px}
+p{margin:0 0 14px;max-width:66ch}
+.mute{color:var(--mute)}
+.warn{color:var(--bad);font-weight:500}
+.top{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:start}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
+.card.off{opacity:.65}
+.card h2{margin:22px 0 10px}.card .top h2{margin:0}
+.day{position:relative;height:108px;background:#171a2b;border-radius:10px;margin:14px 0 4px;overflow:hidden}
+.day i{position:absolute;bottom:0;border-radius:5px 5px 0 0}
+.day u{position:absolute;top:0;bottom:0;border-left:2px dashed #ffb27a;color:#ffd3b0;font-size:13px;text-decoration:none;padding:4px 6px;white-space:nowrap}
+.day u.late{transform:translateX(-100%);border-left:0;border-right:2px dashed #ffb27a}
+.hours{display:flex;justify-content:space-between;font-size:13px;color:var(--mute)}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:18px 0 6px}
+.steps button{text-align:left;background:none;border-width:0 0 4px;border-radius:0;padding:6px 2px;color:var(--mute)}
+.steps .current{border-color:var(--acc);color:var(--ink);font-weight:500}.steps .done{border-color:var(--acc)}
+.pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:10px}
+.choice{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
+.pick label,.choice label{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-height:56px;cursor:pointer}
+.pick span{overflow-wrap:anywhere}
+.pick label:has(input:checked),.choice label:has(input:checked){border-color:var(--acc);background:var(--soft)}
+input[type=checkbox],input[type=radio]{width:20px;height:20px;accent-color:var(--acc);flex:none;margin:0}
+.field{display:block;font-size:14px;color:var(--mute)}
+.field input,.field select{display:block;margin-top:4px;width:100%;color:var(--ink)}
+input[type=text],input[type=number],input[type=time],input[type=search],select{min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:8px 12px;font-size:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;align-items:end}
+.look{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px;align-items:end;margin-top:14px}
+.times{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:12px 24px;margin:12px 0}
+.switch{display:flex;gap:12px;align-items:center;min-height:44px;cursor:pointer;font-weight:500}
+.switch input{appearance:none;width:46px;height:26px;border-radius:13px;background:#7d7d7d;position:relative}
+.switch input::after{content:"";position:absolute;width:20px;height:20px;border-radius:50%;background:#fff;top:3px;left:3px;transition:left .15s}
+.switch input:checked{background:var(--acc)}.switch input:checked::after{left:23px}
+.colors{display:flex;flex-wrap:wrap;gap:4px 5px;padding:4px 0}
+.colors button{width:44px;padding:0;border-radius:50%;border-color:#8a8a8a}
+.colors .current{outline:3px solid var(--acc);outline-offset:2px}
+.colors input{width:44px;height:44px;padding:2px;border:1px solid var(--line);border-radius:10px;background:none}
+input[type=range]{accent-color:var(--acc);height:44px;padding:0}
+.footer{position:sticky;bottom:0;margin-top:auto;background:var(--bg);border-top:1px solid var(--line);padding:12px 0;display:flex;gap:10px;justify-content:space-between}
+ul{padding-left:20px;margin:8px 0}li{margin-bottom:6px}
+#toast{position:fixed;bottom:84px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:10px;padding:6px 8px 6px 18px;display:flex;gap:12px;align-items:center;min-height:44px;z-index:9}
+#toast:empty{display:none}
+#toast button{background:none;color:inherit;border:0;text-decoration:underline}
+@container (max-width:800px){
+.app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
+nav{flex-direction:row;overflow-x:auto;padding:10px 16px;border:0;border-bottom:1px solid var(--line)}
+nav b{display:none}nav button{flex:none;width:auto;white-space:nowrap}nav .add{margin:0}nav .menu.narrow{display:block}
+.steps button{font-size:14px}main{padding-top:20px}h1{font-size:28px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}`;
+
+class LightingAutomationPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this.data = null;
+    this.draft = null;
+    this.saved = "";
+    this.step = 0;
+    this.query = "";
+    this.failure = "";
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="app"><nav aria-label="Automatizace"></nav><main></main></div><div id="toast" role="status"></div>`;
+    this.shadowRoot.addEventListener("click", (event) => this.onClick(event));
+    this.shadowRoot.addEventListener("input", (event) => this.onInput(event));
+    this.shadowRoot.addEventListener("change", (event) => this.onChange(event));
+  }
+
+  set hass(hass) {
+    const first = !this._hass;
+    this._hass = hass;
+    if (first) this.load();
+    else this.showLux();
+  }
+
+  set narrow(narrow) {
+    this._narrow = narrow;
+    this.$(".menu")?.classList.toggle("narrow", narrow);
+  }
+
+  $(selector) {
+    return this.shadowRoot.querySelector(selector);
+  }
+
+  id(id) {
+    return this.shadowRoot.getElementById(id);
+  }
+
+  call(command, data) {
+    return this._hass.callWS({ type: `lighting_automation/${command}`, ...data });
+  }
+
+  async load() {
+    try {
+      this.data = await this.call("get");
+      this.failure = "";
+    } catch (error) {
+      this.failure = this.explain(error);
+    }
+    this.render();
+  }
+
+  explain(error) {
+    return SERVER_ERRORS[error?.code] ?? `Nepovedlo se to: ${error?.message ?? error}`;
+  }
+
+  /* Rendering */
+
+  render() {
+    const focused = this.shadowRoot.activeElement?.id;
+    const main = this.$("main");
+    if (!this.data) {
+      main.innerHTML = this.failure
+        ? `<h1>Automatizace světel</h1><p class="warn">${esc(this.failure)}</p><div><button data-do="reload">Zkusit znovu</button></div>`
+        : "<p>Načítám…</p>";
+      return;
+    }
+    this.renderNav();
+    main.innerHTML = this.draft ? this.editor() : this.overview();
+    this.showLux();
+    if (focused) this.id(focused)?.focus({ preventScroll: true });
+  }
+
+  renderNav() {
+    const item = (action, index, name, note, current) =>
+      `<button data-do="${action}" data-index="${index}" class="${current ? "current" : ""}">${esc(name)}<small>${note}</small></button>`;
+    this.$("nav").innerHTML =
+      `<button class="menu ${this._narrow ? "narrow" : ""}" data-do="menu" aria-label="Hlavní menu"><svg viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg></button><b>Světla</b>` +
+      item("overview", 0, "Přehled", "Všechny automatizace", !this.draft) +
+      this.data.automations
+        .map((automation, index) =>
+          item(
+            "edit",
+            index,
+            automation.name,
+            automation.enabled ? "Zapnuto" : "Vypnuto",
+            this.draft?.id === automation.id,
+          ),
+        )
+        .join("") +
+      '<button class="add" data-do="add">Přidat automatizaci</button>';
+  }
+
+  overview() {
+    const cards = this.data.automations.map(
+      (automation, index) => `<section class="card ${automation.enabled ? "" : "off"}">
+<div class="top"><div><h2>${esc(automation.name)}</h2><span class="mute">${esc(automation.lights.map((id) => this.nameOf("lights", id)).join(", "))}</span></div>
+<div class="row"><label class="switch"><input type="checkbox" id="enabled-${index}" data-enable="${index}" ${automation.enabled ? "checked" : ""} aria-label="${esc(automation.name)} zapnuto"></label>
+<button data-do="edit" data-index="${index}">Upravit</button><button data-do="delete" data-index="${index}">Smazat</button></div></div>
+${this.data.errors[automation.id] ? '<p class="warn">Tlačítko se nepodařilo připojit. Vyber ho v kroku Spouštěč znovu.</p>' : ""}
+${this.dayChart(automation)}${this.summary(automation)}</section>`,
+    );
+    return `<div class="top"><h1>Automatizace světel</h1><button class="primary" data-do="add">Přidat automatizaci</button></div>
+<div style="margin-top:18px">${cards.join("") || "<p>Zatím tu nic není. Začni tlačítkem Přidat automatizaci.</p>"}</div>`;
+  }
+
+  editor() {
+    const last = this.step === STEPS.length - 1;
+    const body = [this.stepLights, this.stepTrigger, this.stepScenes, this.stepOff];
+    return `<label class="field">Název automatizace<input type="text" id="name" data-path="name" maxlength="100" value="${esc(this.draft.name)}" style="font-size:22px;font-weight:700;max-width:480px"></label>
+<div class="steps">${STEPS.map((name, index) => `<button data-do="step" data-index="${index}" class="${index === this.step ? "current" : index < this.step ? "done" : ""}" ${index === this.step ? 'aria-current="step"' : ""}>${index + 1}. ${name}</button>`).join("")}</div>
+<div>${body[this.step].call(this)}</div><p class="warn" id="error" role="alert"></p>
+<div class="footer">${this.step ? `<button data-do="step" data-index="${this.step - 1}">Zpět</button>` : '<button data-do="overview">Zrušit</button>'}
+<button class="primary" data-do="${last ? "save" : "next"}">${last ? "Uložit" : "Pokračovat"}</button></div>`;
+  }
+
+  stepLights() {
+    return `<h2>Která světla se mají ovládat?</h2><p class="mute">Všechna vybraná světla se budou chovat stejně.</p>
+<input type="search" id="query" placeholder="Hledat světlo nebo místnost" aria-label="Hledat světlo" value="${esc(this.query)}" style="width:100%;margin-bottom:12px"><div id="lights">${this.lightList()}</div>`;
+  }
+
+  lightList() {
+    const query = this.query.toLowerCase();
+    const items = this.withMissing("lights", this.draft.lights).filter((light) =>
+      `${light.name} ${light.area ?? ""} ${light.id}`.toLowerCase().includes(query),
+    );
+    return items.length
+      ? this.pick("lights", items, this.draft.lights, (light) =>
+          light.prepares ? "barvu umí přijmout zhasnuté" : "",
+        )
+      : "<p>Žádné světlo neodpovídá.</p>";
+  }
+
+  stepTrigger() {
+    const { motion, button } = this.draft;
+    return `<h2>Co světla rozsvítí?</h2>
+<div class="card">${this.toggle("motion.enabled", motion.enabled, "Senzory pohybu")}${motion.enabled ? this.motionFields(motion) : ""}</div>
+<div class="card">${this.toggle("button.enabled", button.enabled, "Tlačítko")}${button.enabled ? this.buttonFields(button) : ""}</div>`;
+  }
+
+  motionFields(motion) {
+    const sensors = this.withMissing("motion", motion.sensors);
+    const many = `<h2>Rozsvítit, když pohyb zaznamená</h2>${this.choice("motion.on_mode", motion.on_mode, [
+      ["any", "Kterýkoliv senzor", "Stačí jeden"],
+      ["all", "Všechny senzory", "Musí hlásit pohyb současně"],
+    ])}<h2>Zhasnout, když je bez pohybu</h2>${this.choice("motion.off_mode", motion.off_mode, [
+      ["all", "Všechny senzory", "Nikde už není pohyb"],
+      ["any", "Kterýkoliv senzor", "Stačí jeden bez pohybu"],
+    ])}`;
+    return `${sensors.length ? this.pick("motion.sensors", sensors, motion.sensors) : "<p>V Home Assistantu není žádný senzor pohybu.</p>"}
+${motion.sensors.length > 1 ? many : ""}${this.luxFields(motion)}`;
+  }
+
+  luxFields({ lux, sensors }) {
+    if (!this.data.lux.length && !lux.enabled) return "";
+    const devices = this.data.motion
+      .filter((sensor) => sensors.includes(sensor.id))
+      .map((sensor) => sensor.device);
+    const near = (item) => (item.device && devices.includes(item.device) ? 0 : 1);
+    const options = this.withMissing("lux", lux.sensor ? [lux.sensor] : [])
+      .sort((a, b) => near(a) - near(b))
+      .map((item) => [item.id, item.area ? `${item.name} (${item.area})` : item.name]);
+    return `<h2>Podmínka</h2>${this.toggle("motion.lux.enabled", lux.enabled, "Jen při určitém osvětlení (nepovinné)")}
+${
+  lux.enabled
+    ? `<div class="grid">${this.select("motion.lux.sensor", lux.sensor, options, "Senzor osvětlení")}
+${this.number("motion.lux.min", lux.min, "Od (lx)", 'min="0"')}${this.number("motion.lux.max", lux.max, "Do (lx)", 'min="0"')}</div><p id="lux" style="margin:10px 0 0"></p>`
+    : ""
+}`;
+  }
+
+  buttonFields(button) {
+    const known = this.data.buttons.find((item) => item.id === button.source);
+    const sources = this.data.buttons.map((item) => [item.id, item.name]);
+    if (button.source && !known) sources.push([button.source, "Nenalezené tlačítko"]);
+    const signals = [["", "Nepoužívat"], ...(known?.signals ?? []).map(({ key, name }) => [key, name])];
+    return `<p class="mute">Chybí tu tlačítko nebo některý stisk? Každý stisk na něm jednou vyzkoušej a otevři tuto stránku znovu.</p>
+${this.select("button.source", button.source ?? "", [["", "Vyber tlačítko"], ...sources], "Které tlačítko")}
+${PRESSES.map(([key, label]) => {
+  const press = button.press[key];
+  const options =
+    press.signal && !signals.some(([signal]) => signal === press.signal)
+      ? [...signals, [press.signal, "Nenalezený signál"]]
+      : signals;
+  return `<div class="grid" style="margin-top:12px">${this.select(`button.press.${key}.signal`, press.signal ?? "", options, `${label}: signál`)}${this.select(`button.press.${key}.action`, press.action, ACTIONS, `${label}: co udělá`)}</div>`;
+}).join("")}
+<h2>Světlo mimo nastavené scény</h2><p class="mute">Použije se, když stiskneš tlačítko v době bez scény.</p>${this.colors("button", button)}`;
+  }
+
+  stepScenes() {
+    const scenes = this.draft.scenes.map((scene, index) => {
+      const path = `scenes.${index}`;
+      const options = [
+        ["", "Vlastní barva a jas"],
+        ...this.withMissing("scenes", scene.scene ? [scene.scene] : []).map((item) => [
+          item.id,
+          `Scéna z Home Assistantu: ${item.name}`,
+        ]),
+      ];
+      return `<div class="card" style="margin-top:16px"><div class="top"><label class="field" style="flex:1 1 200px">Název scény<input type="text" id="${path}.name" data-path="${path}.name" maxlength="100" value="${esc(scene.name)}"></label><button data-do="remove-scene" data-index="${index}">Odebrat</button></div>
+<div class="times">${this.point(`${path}.start`, scene.start, "Od")}${this.point(`${path}.end`, scene.end, "Do")}</div>
+${this.select(`${path}.scene`, scene.scene ?? "", options, "Vzhled")}
+${scene.scene ? '<p class="mute" style="margin:10px 0 0">U hotové scény může po rozsvícení krátce probliknout předchozí barva.</p>' : this.colors(path, scene)}</div>`;
+    });
+    return `<h2>Jak má světlo svítit během dne?</h2><div id="day">${this.dayWithNotes()}</div>${scenes.join("")}
+<button data-do="add-scene">Přidat scénu</button><div style="max-width:300px;margin:20px 0">${this.number("fade", this.draft.fade, "Plynulý přechod mezi scénami (s)", 'min="0" max="600"')}</div>`;
+  }
+
+  stepOff() {
+    const motion = this.draft.motion.enabled;
+    return `<h2>Kdy se má světlo zhasnout?</h2><div class="card"><div style="max-width:300px">${this.number("delay", this.draft.delay, motion ? "Prodleva bez pohybu (min)" : "Doba svícení (min)", 'min="0" max="1440" step="0.5"')}</div>
+<div style="margin-top:12px">${this.toggle("off_manual", this.draft.off_manual, motion ? "Zhasínat i světlo rozsvícené ručně nebo tlačítkem" : "Zhasínat samo po této době")}</div></div>
+<h2>Shrnutí</h2><div id="summary">${this.summary(this.draft)}</div>${this.dayChart(this.draft)}`;
+  }
+
+  /* Building blocks */
+
+  nameOf(kind, id) {
+    return this.data[kind].find((item) => item.id === id)?.name ?? id;
+  }
+
+  withMissing(kind, ids) {
+    const known = this.data[kind];
+    return [
+      ...known,
+      ...ids
+        .filter((id) => !known.some((item) => item.id === id))
+        .map((id) => ({ id, name: id, area: "Nenalezeno" })),
+    ];
+  }
+
+  pick(path, items, chosen, note = () => "") {
+    return `<div class="pick">${items
+      .map((item) => {
+        const small = [item.area, note(item)].filter(Boolean).join(" · ");
+        return `<label><input type="checkbox" id="${path}-${esc(item.id)}" data-list="${path}" value="${esc(item.id)}" ${chosen.includes(item.id) ? "checked" : ""}><span>${esc(item.name)}<small>${esc(small)}</small></span></label>`;
+      })
+      .join("")}</div>`;
+  }
+
+  toggle(path, value, label) {
+    return `<label class="switch"><input type="checkbox" id="${path}" data-path="${path}" ${value ? "checked" : ""}>${label}</label>`;
+  }
+
+  choice(path, value, options) {
+    return `<div class="choice">${options.map(([key, label, note]) => `<label><input type="radio" name="${path}" id="${path}-${key}" data-path="${path}" value="${key}" ${value === key ? "checked" : ""}><span>${label}<small>${note}</small></span></label>`).join("")}</div>`;
+  }
+
+  select(path, value, options, label) {
+    return `<label class="field">${label}<select id="${path}" data-path="${path}">${options.map(([key, name]) => `<option value="${esc(key)}" ${key === value ? "selected" : ""}>${esc(name)}</option>`).join("")}</select></label>`;
+  }
+
+  number(path, value, label, attributes = "") {
+    return `<label class="field">${label}<input type="number" id="${path}" data-path="${path}" value="${esc(value)}" ${attributes}></label>`;
+  }
+
+  point(path, point, label) {
+    return `<div class="grid">${this.select(
+      `${path}.type`,
+      point.type,
+      [
+        ["time", "Pevný čas"],
+        ["sunset", "Západ slunce"],
+      ],
+      label,
+    )}${
+      point.type === "time"
+        ? `<label class="field">Čas<input type="time" id="${path}.at" data-path="${path}.at" value="${esc(point.at)}"></label>`
+        : this.number(`${path}.offset`, point.offset, "Posun (min, − dříve)", 'min="-300" max="300" step="5"')
+    }</div>`;
+  }
+
+  colors(path, { color, brightness }) {
+    return `<div class="look"><div><span class="field">Barva</span><div class="colors">${COLORS.map(([name, value, shown]) => `<button data-do="color" data-path="${path}.color" data-color="${value}" style="background:${shown}" class="${color === value ? "current" : ""}" aria-label="${name}" title="${name}" aria-pressed="${color === value}"></button>`).join("")}<input type="color" id="${path}.color" data-path="${path}.color" value="${css(color)}" aria-label="Vlastní barva" title="Vlastní barva"></div></div>
+<label class="field">Jas <span id="${path}.brightness-value">${brightness}</span> %<input type="range" min="1" max="100" id="${path}.brightness" data-path="${path}.brightness" value="${brightness}"></label></div>`;
+  }
+
+  dayChart({ scenes }) {
+    const sun = this.data.sunset;
+    const text = (point) =>
+      point.type === "time" ? point.at : `západ slunce ${point.offset ? `${point.offset} min` : ""}`;
+    const label = scenes
+      .map((scene) => `${scene.name}: ${text(scene.start)} až ${text(scene.end)}`)
+      .join("; ");
+    const bars = scenes.flatMap((scene) =>
+      pieces(scene, sun).map(
+        ([first, last]) =>
+          `<i title="${esc(scene.name)}" style="left:${first / 14.4}%;width:calc(${(last - first) / 14.4}% - 2px);height:${scene.scene ? 50 : 12 + scene.brightness * 0.62}%;background:${scene.scene ? "repeating-linear-gradient(45deg,#ffd9a0 0 8px,#ffb066 8px 16px)" : css(scene.color)}"></i>`,
+      ),
+    );
+    const line =
+      sun.today === null
+        ? ""
+        : `<u class="${sun.today > 1200 ? "late" : ""}" style="left:${(sun.today % DAY) / 14.4}%">západ ${clock(sun.today)}</u>`;
+    return `<div class="day" role="img" aria-label="${esc(label)}">${bars.join("")}${line}</div><div class="hours"><span>0:00</span><span>6:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>`;
+  }
+
+  dayWithNotes() {
+    const { overlap, gap } = coverage(this.draft.scenes, this.data.sunset);
+    return (
+      this.dayChart(this.draft) +
+      (overlap
+        ? '<p class="warn">Některé scény se časově překrývají.</p>'
+        : gap
+          ? '<p class="mute">V době bez scény pohyb světlo nerozsvítí.</p>'
+          : "")
+    );
+  }
+
+  summary({ motion, button, delay, off_manual: offManual }) {
+    const lines = [];
+    const many = motion.sensors.length > 1;
+    const time = Number(delay) ? `${String(delay).replace(".", ",")} min` : "hned";
+    if (motion.enabled) {
+      const names = motion.sensors.map((id) => this.nameOf("motion", id)).join(", ");
+      const who = !many ? "senzor" : motion.on_mode === "any" ? "kterýkoliv ze senzorů" : "všechny senzory";
+      const verb = many && motion.on_mode === "all" ? "zaznamenají" : "zaznamená";
+      const lux = motion.lux.enabled
+        ? ` a ${this.nameOf("lux", motion.lux.sensor)} ukazuje ${motion.lux.min} až ${motion.lux.max} lx`
+        : "";
+      lines.push(`Rozsvítí se, když ${who} (${names || "zatím žádný"}) ${verb} pohyb${lux}.`);
+    }
+    if (button.enabled) {
+      const used = PRESSES.filter(([key]) => button.press[key].signal && button.press[key].action !== "none").map(
+        ([key, label]) =>
+          `${label.toLowerCase()} ${ACTIONS.find(([action]) => action === button.press[key].action)[1].toLowerCase()}`,
+      );
+      lines.push(`${this.nameOf("buttons", button.source) ?? "Tlačítko"}: ${used.join(", ") || "žádný stisk není nastavený"}.`);
+    }
+    if (motion.enabled) {
+      const clear = !many ? "je senzor" : motion.off_mode === "all" ? "jsou všechny senzory" : "je kterýkoliv senzor";
+      lines.push(Number(delay) ? `Zhasne se ${time} poté, co ${clear} bez pohybu.` : `Zhasne se hned, jak ${clear} bez pohybu.`);
+      lines.push(
+        offManual
+          ? "Stejně se zhasne i ručně rozsvícené světlo."
+          : "Ručně rozsvícené světlo zůstane svítit, dokud ho nezhasneš.",
+      );
+    } else lines.push(offManual ? `Zhasne se ${time} po rozsvícení.` : "Zhasne se jen ručně.");
+    return `<ul>${lines.map((line) => `<li>${esc(line)}</li>`).join("")}</ul>`;
+  }
+
+  showLux() {
+    const target = this.id("lux");
+    if (!target || !this.draft) return;
+    const { sensor, min, max } = this.draft.motion.lux;
+    const value = parseFloat(this._hass.states[sensor]?.state);
+    target.textContent = Number.isNaN(value)
+      ? "Senzor teď nehlásí hodnotu. Bez ní pohyb rozsvítí vždy."
+      : `Teď ${value} lx: pohyb by ${value >= min && value <= max ? "rozsvítil" : "nerozsvítil"}.`;
+  }
+
+  /* Checks */
+
+  problems() {
+    const { name, lights, motion, button, scenes, fade, delay } = this.draft;
+    const number = (value, min, max) => value !== "" && value >= min && value <= max;
+    const { lux } = motion;
+    return [
+      !lights.length && [0, "Vyber alespoň jedno světlo."],
+      !motion.enabled && !button.enabled && [1, "Zapni senzory pohybu nebo tlačítko."],
+      motion.enabled && !motion.sensors.length && [1, "Vyber alespoň jeden senzor pohybu."],
+      motion.enabled &&
+        lux.enabled &&
+        !(number(lux.min, 0, Infinity) && number(lux.max, lux.min, Infinity)) && [
+          1,
+          "U osvětlení musí být hodnota od menší než do.",
+        ],
+      button.enabled && !button.source && [1, "Vyber tlačítko."],
+      button.enabled &&
+        button.source &&
+        !PRESSES.some(([key]) => button.press[key].signal) && [1, "Nastav alespoň jeden stisk."],
+      !scenes.length && [2, "Přidej alespoň jednu scénu."],
+      scenes.some((scene) =>
+        [scene.start, scene.end].some(
+          (point) => point.type === "sunset" && !number(point.offset, -300, 300),
+        ),
+      ) && [2, "Posun od západu slunce může být nejvýš 300 minut."],
+      coverage(scenes, this.data.sunset).overlap && [2, SERVER_ERRORS.overlap],
+      !number(fade, 0, 600) && [2, "Přechod může trvat 0 až 600 sekund."],
+      !number(delay, 0, 1440) && [3, "Prodleva může být 0 až 1440 minut."],
+      !name.trim() && [3, "Doplň název automatizace."],
+    ].filter(Boolean);
+  }
+
+  showError(text) {
+    this.id("error").textContent = text;
+  }
+
+  /* Events */
+
+  open(draft, step = 0) {
+    this.draft = draft;
+    this.saved = JSON.stringify(draft);
+    this.go(step);
+  }
+
+  go(step) {
+    this.step = step;
+    this.query = "";
+    this.render();
+    this.scrollTo(0, 0);
+  }
+
+  leave() {
+    const { draft, saved, step } = this;
+    if (draft && JSON.stringify(draft) !== saved)
+      this.toast("Neuložené změny jsou pryč.", () => {
+        this.draft = draft;
+        this.saved = saved;
+        this.go(step);
+      });
+    this.draft = null;
+  }
+
+  toast(text, undo) {
+    clearTimeout(this.toastTimer);
+    this.undo = undo;
+    this.id("toast").innerHTML = `<span>${esc(text)}</span>${undo ? '<button data-do="undo">Vrátit</button>' : ""}`;
+    this.toastTimer = setTimeout(() => (this.id("toast").innerHTML = ""), 8000);
+  }
+
+  assign(path, value) {
+    const keys = path.split(".");
+    const last = keys.pop();
+    keys.reduce((target, key) => target[key], this.draft)[last] = value;
+  }
+
+  async onClick(event) {
+    const target = event.target.closest("[data-do]");
+    if (!target) return;
+    const index = Number(target.dataset.index);
+    const { automations } = this.data ?? {};
+    switch (target.dataset.do) {
+      case "menu":
+        this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }));
+        break;
+      case "reload":
+        await this.load();
+        break;
+      case "overview":
+        this.leave();
+        this.go(0);
+        break;
+      case "add":
+        this.leave();
+        this.open(newAutomation());
+        break;
+      case "edit":
+        this.leave();
+        this.open(copy(automations[index]));
+        break;
+      case "step":
+        this.go(index);
+        break;
+      case "next": {
+        const problem = this.problems().find(([step]) => step === this.step);
+        if (problem) this.showError(problem[1]);
+        else this.go(this.step + 1);
+        break;
+      }
+      case "save":
+        await this.save(target);
+        break;
+      case "delete":
+        await this.remove(index);
+        break;
+      case "undo": {
+        const undo = this.undo;
+        this.id("toast").innerHTML = "";
+        await undo?.();
+        break;
+      }
+      case "color":
+        this.assign(target.dataset.path, target.dataset.color);
+        this.render();
+        break;
+      case "add-scene": {
+        const { scenes } = this.draft;
+        scenes.push(
+          newScene(
+            "Nová scéna",
+            copy(scenes.at(-1)?.end ?? at("07:00")),
+            copy(scenes[0]?.start ?? at("22:00")),
+            50,
+            "k:2700",
+          ),
+        );
+        this.render();
+        break;
+      }
+      case "remove-scene":
+        this.draft.scenes.splice(index, 1);
+        this.render();
+        break;
+    }
+  }
+
+  async save(button) {
+    const [problem] = this.problems();
+    if (problem) {
+      this.go(problem[0]);
+      this.showError(problem[1]);
+      return;
+    }
+    button.disabled = true;
+    try {
+      const { name } = await this.call("save", { automation: this.draft });
+      this.draft = null;
+      await this.load();
+      this.scrollTo(0, 0);
+      this.toast(`Uloženo: ${name}`);
+    } catch (error) {
+      button.disabled = false;
+      this.showError(this.explain(error));
+    }
+  }
+
+  async remove(index) {
+    const automation = this.data.automations[index];
+    try {
+      await this.call("delete", { automation_id: automation.id });
+      this.toast(`Smazáno: ${automation.name}`, async () => {
+        try {
+          await this.call("save", { automation, index });
+        } catch (error) {
+          this.toast(this.explain(error));
+        }
+        await this.load();
+      });
+    } catch (error) {
+      this.toast(this.explain(error));
+    }
+    await this.load();
+  }
+
+  onInput({ target }) {
+    if (target.id === "query") {
+      this.query = target.value;
+      this.id("lights").innerHTML = this.lightList();
+      return;
+    }
+    const { path } = target.dataset;
+    if (!path || ["checkbox", "radio", "select-one"].includes(target.type)) return;
+    if (target.type === "time" && !target.value) return;
+    const numeric = ["number", "range"].includes(target.type) && target.value !== "";
+    this.assign(path, numeric ? Number(target.value) : target.value);
+    const shown = this.id(`${path}-value`);
+    if (shown) shown.textContent = target.value;
+    if (this.id("day")) this.id("day").innerHTML = this.dayWithNotes();
+    if (this.id("summary")) this.id("summary").innerHTML = this.summary(this.draft);
+    this.showLux();
+  }
+
+  async onChange({ target }) {
+    const { path, list, enable } = target.dataset;
+    if (enable !== undefined) {
+      const automation = this.data.automations[enable];
+      try {
+        await this.call("save", { automation: { ...automation, enabled: target.checked } });
+      } catch (error) {
+        this.toast(this.explain(error));
+      }
+      await this.load();
+    } else if (list) {
+      const chosen = list.split(".").reduce((value, key) => value[key], this.draft);
+      if (target.checked) chosen.push(target.value);
+      else chosen.splice(chosen.indexOf(target.value), 1);
+      if (list !== "lights") this.render();
+    } else if (path && target.type === "checkbox") {
+      this.assign(path, target.checked);
+      this.fillDefaults(path);
+      this.render();
+    } else if (path && (target.type === "radio" || target.type === "select-one")) {
+      this.assign(path, target.value === "" ? null : target.value);
+      this.fillDefaults(path);
+      this.render();
+    } else if (target.type === "color") this.render();
+  }
+
+  /* Fill in what follows from the option just changed. */
+  fillDefaults(path) {
+    const { motion, button } = this.draft;
+    if (path === "motion.lux.enabled" && !motion.lux.sensor) {
+      const devices = this.data.motion
+        .filter((sensor) => motion.sensors.includes(sensor.id))
+        .map((sensor) => sensor.device);
+      const { lux } = this.data;
+      motion.lux.sensor =
+        (lux.find((item) => item.device && devices.includes(item.device)) ?? lux[0])?.id ?? null;
+    }
+    if (path === "button.source") {
+      const signals = this.data.buttons.find((item) => item.id === button.source)?.signals ?? [];
+      const usable = signals.filter(({ name }) => !/release/i.test(name));
+      for (const [key, , pattern] of PRESSES)
+        button.press[key].signal = usable.find(({ name }) => pattern.test(name))?.key ?? null;
+    }
+    const match = path.match(/^(scenes\.\d+\.(?:start|end))\.type$/);
+    if (match) {
+      const point = match[1].split(".").reduce((value, key) => value[key], this.draft);
+      this.assign(match[1], point.type === "time" ? at("18:00") : sunset(0));
+    }
+  }
+}
+
+if (!customElements.get("lighting-automation-panel"))
+  customElements.define("lighting-automation-panel", LightingAutomationPanel);

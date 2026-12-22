@@ -1,0 +1,14 @@
+{
+  "domain": "lighting_automation",
+  "name": "Lighting Automation",
+  "after_dependencies": ["mqtt", "scene", "zha"],
+  "codeowners": ["@radekkupr"],
+  "config_flow": true,
+  "dependencies": ["device_automation", "frontend", "http", "panel_custom", "websocket_api"],
+  "documentation": "https://github.com/radekkupr/ha-lighting-automation",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/radekkupr/ha-lighting-automation/issues",
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

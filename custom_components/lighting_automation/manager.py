@@ -1,0 +1,91 @@
+"""Store automations and run a controller for each."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.start import async_at_started
+from homeassistant.helpers.storage import Store
+
+from .const import DOMAIN, STORAGE_VERSION
+from .controller import Controller
+from .zigbee2mqtt import Zigbee2Mqtt
+
+
+class Manager:
+    """Own the stored automations and their controllers."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        """Initialize."""
+        self.hass = hass
+        self.automations: list[dict[str, Any]] = []
+        self.controllers: dict[str, Controller] = {}
+        self.zigbee = Zigbee2Mqtt(hass, self._async_prepare_all)
+        self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, DOMAIN)
+        self._started = False
+        self._unsub_started: Any = None
+
+    async def async_load(self) -> None:
+        """Load automations and run them once Home Assistant is up."""
+        data = await self._store.async_load()
+        self.automations = data["automations"] if data else []
+        self._unsub_started = async_at_started(self.hass, self._async_run)
+
+    async def _async_run(self, _hass: HomeAssistant) -> None:
+        self._started = True
+        await self.zigbee.async_start()
+        for config in self.automations:
+            await self._async_restart(config)
+
+    @callback
+    def _async_prepare_all(self) -> None:
+        for controller in self.controllers.values():
+            controller.async_schedule_prepare()
+
+    @callback
+    def async_stop(self) -> None:
+        """Stop everything."""
+        self._started = False
+        if self._unsub_started:
+            self._unsub_started()
+        for controller in self.controllers.values():
+            controller.async_stop()
+        self.controllers.clear()
+        self.zigbee.async_stop()
+
+    async def _async_restart(self, config: dict[str, Any]) -> None:
+        old = self.controllers.pop(config["id"], None)
+        if old:
+            old.async_stop()
+        if self._started and config["enabled"]:
+            controller = Controller(
+                self.hass, config, self.zigbee, old.manual if old else None
+            )
+            self.controllers[config["id"]] = controller
+            await controller.async_start()
+
+    async def _async_save(self) -> None:
+        await self._store.async_save({"automations": self.automations})
+
+    async def async_put(self, config: dict[str, Any], index: int | None = None) -> None:
+        """Add or replace an automation."""
+        for position, existing in enumerate(self.automations):
+            if existing["id"] == config["id"]:
+                self.automations[position] = config
+                break
+        else:
+            self.automations.insert(
+                len(self.automations) if index is None else index, config
+            )
+        await self._async_save()
+        await self._async_restart(config)
+
+    async def async_delete(self, automation_id: str) -> None:
+        """Remove an automation."""
+        self.automations = [
+            config for config in self.automations if config["id"] != automation_id
+        ]
+        if controller := self.controllers.pop(automation_id, None):
+            controller.async_stop()
+        await self._async_save()

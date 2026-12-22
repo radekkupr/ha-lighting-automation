@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Lighting Automation",
+        "description": "Adds the Lights panel to the sidebar. Everything else is set up there."
+      }
+    }
+  }
+}
