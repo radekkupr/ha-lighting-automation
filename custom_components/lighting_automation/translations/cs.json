@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Automatizace světel",
+        "description": "Přidá do levého menu panel Světla. Vše ostatní se nastavuje v něm."
+      }
+    }
+  }
+}
