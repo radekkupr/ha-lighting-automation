@@ -1,7 +1,7 @@
 """Constants for Lighting Automation."""
 
 DOMAIN = "lighting_automation"
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 
 PANEL_URL_PATH = "automatizace"
 STATIC_URL = "/lighting_automation_static"
