@@ -5,7 +5,7 @@ from homeassistant.helpers import entity_registry as er
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.lighting_automation.const import DOMAIN
+from custom_components.lighting_automation.const import DOMAIN, VERSION
 
 from .common import automation, button, scene
 
@@ -134,3 +134,7 @@ async def test_panel_is_served(hass, client, hass_client) -> None:
     url = panel.config["_panel_custom"]["module_url"]
     response = await (await hass_client()).get(url)
     assert response.status == 200
+    # A page left open during an update needs a new element for the new panel.
+    name = panel.config["_panel_custom"]["name"]
+    assert name.endswith(VERSION.replace(".", "-"))
+    assert (await ask(client, "get"))["result"]["version"] == VERSION

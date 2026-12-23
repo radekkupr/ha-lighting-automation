@@ -43,7 +43,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path=PANEL_URL_PATH,
-        webcomponent_name="lighting-automation-panel",
+        # A browser cannot redefine an element, so each version has its own name.
+        # Otherwise a page left open during an update keeps the old panel.
+        webcomponent_name=f"automatizace-panel-{VERSION.replace('.', '-')}",
         sidebar_title="Automatizace",
         sidebar_icon="mdi:home-automation",
         module_url=f"{STATIC_URL}/panel.js?v={VERSION}",

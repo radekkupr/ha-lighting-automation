@@ -315,8 +315,13 @@ async def test_socket_beside_light(world: World) -> None:
 
 
 async def test_socket_with_home_assistant_scene(world: World) -> None:
-    """A ready-made scene need not include the socket."""
-    calls = async_mock_service(world.hass, "scene", "turn_on")
+    """The socket comes on even if a ready-made scene stores it as off."""
+
+    async def scene_on(call) -> None:
+        world.hass.states.async_set("switch.a", "off")
+        world.calls.append(("scene", dict(call.data)))
+
+    world.hass.services.async_register("scene", "turn_on", scene_on)
     await world.start(
         automation(
             devices=["light.a", "switch.a"],
@@ -324,8 +329,8 @@ async def test_socket_with_home_assistant_scene(world: World) -> None:
         )
     )
     await world.set(M1, "on")
-    assert len(calls) == 1
-    assert world.take() == [("turn_on", {"entity_id": ["switch.a"]})]
+    assert [service for service, _ in world.take()] == ["scene", "turn_on"]
+    assert world.hass.states.is_state("switch.a", "on")
 
 
 async def test_button(world: World) -> None:
