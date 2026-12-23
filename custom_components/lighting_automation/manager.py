@@ -21,7 +21,11 @@ class AutomationStore(Store[dict[str, Any]]):
         self, old_major_version: int, old_minor_version: int, old_data: dict[str, Any]
     ) -> dict[str, Any]:
         """Convert stored automations."""
-        return {"automations": [migrate(config) for config in old_data["automations"]]}
+        return {
+            "automations": [
+                migrate(config, old_major_version) for config in old_data["automations"]
+            ]
+        }
 
 
 class Manager:

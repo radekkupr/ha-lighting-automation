@@ -29,13 +29,14 @@ COLOR = {
 
 
 class World:
-    """Fake lights that report what they were told."""
+    """Fake lights and a socket that report what they were told."""
 
     def __init__(self, hass, freezer) -> None:
         self.hass, self.freezer = hass, freezer
         self.calls = []
         for light in ("light.a", "light.b"):
             hass.states.async_set(light, "off", COLOR)
+        hass.states.async_set("switch.a", "off")
         for sensor in (M1, M2):
             hass.states.async_set(sensor, "off")
 
@@ -44,10 +45,11 @@ class World:
             ids = call.data["entity_id"]
             for light in [ids] if isinstance(ids, str) else ids:
                 state = "on" if call.service == "turn_on" else "off"
-                hass.states.async_set(light, state, COLOR)
+                hass.states.async_set(light, state, COLOR if light[0] == "l" else {})
 
-        for service in ("turn_on", "turn_off"):
-            hass.services.async_register("light", service, handle)
+        for domain in ("light", "switch"):
+            for service in ("turn_on", "turn_off"):
+                hass.services.async_register(domain, service, handle)
 
     async def start(self, config) -> None:
         entry = MockConfigEntry(domain=DOMAIN)
@@ -198,7 +200,7 @@ async def test_manual_on_beside_automatic(world: World) -> None:
 
 async def test_motion_while_switching_off(world: World) -> None:
     """Motion counts even if the bulb has not reported going off yet."""
-    await world.start(automation(lights=["light.a"]))
+    await world.start(automation(devices=["light.a"]))
     await world.set(M1, "on")
     await world.set(M1, "off")
     async_mock_service(world.hass, "light", "turn_off")
@@ -210,7 +212,7 @@ async def test_motion_while_switching_off(world: World) -> None:
 
 async def test_adjusted_color_is_not_trusted(world: World) -> None:
     """A colour changed by hand is corrected again at the next start."""
-    await world.start(automation(lights=["light.a"]))
+    await world.start(automation(devices=["light.a"]))
     await world.set(M1, "on")
     await world.wait(11)
     await world.set("light.a", "on", **COLOR, color_temp_kelvin=6500)
@@ -223,7 +225,7 @@ async def test_adjusted_color_is_not_trusted(world: World) -> None:
 
 async def test_no_flash_of_previous_color(world: World) -> None:
     """An unknown colour is corrected while dim; a known one comes on at once."""
-    await world.start(automation(lights=["light.a"]))
+    await world.start(automation(devices=["light.a"]))
     await world.set(M1, "on")
     first, second = world.take()
     assert first[1]["brightness"] == 5
@@ -238,7 +240,7 @@ async def test_no_flash_of_previous_color(world: World) -> None:
 
 async def test_two_sensors_at_once_do_not_leave_the_light_dim(world: World) -> None:
     """A second sensor during the dimmed step must not cancel the full one."""
-    await world.start(automation(lights=["light.a"]))
+    await world.start(automation(devices=["light.a"]))
     world.hass.states.async_set(M1, "on")
     world.hass.states.async_set(M2, "on")
     await world.hass.async_block_till_done()
@@ -247,7 +249,7 @@ async def test_two_sensors_at_once_do_not_leave_the_light_dim(world: World) -> N
 
 async def test_scene_changes_smoothly(world: World) -> None:
     """A lit light fades to the next scene; an unlit one stays off."""
-    await world.start(automation(lights=["light.a"]))
+    await world.start(automation(devices=["light.a"]))
     await world.set(M1, "on")
     world.take()
     world.freezer.move_to("2026-12-22 22:00:00+01:00")
@@ -269,9 +271,66 @@ async def test_home_assistant_scene(world: World) -> None:
     assert [call.data["entity_id"] for call in calls] == ["scene.relax"]
 
 
+async def test_socket(world: World) -> None:
+    """A socket is switched by motion and after the delay, nothing more."""
+    await world.start(automation(devices=["switch.a"]))
+    await world.set(M1, "on")
+    assert world.take() == [("turn_on", {"entity_id": "switch.a"})]
+    world.freezer.move_to("2026-12-22 22:00:00+01:00")
+    await world.wait(0)
+    assert not world.take()
+    await world.set(M1, "off")
+    await world.wait(121)
+    assert world.take() == [("turn_off", {"entity_id": ["switch.a"]})]
+
+
+async def test_socket_outside_scenes(world: World) -> None:
+    """Outside the set times only the button switches a socket on."""
+    await world.start(
+        with_button(devices=["switch.a"], scenes=[scene("Evening", "18:00", "22:00")])
+    )
+    await world.set(M1, "on")
+    assert not world.calls
+    await world.press("single")
+    assert world.hass.states.is_state("switch.a", "on")
+
+
+async def test_socket_beside_light(world: World) -> None:
+    """Lights and sockets go on and off together, but only lights get a look."""
+    await world.start(with_button(devices=["light.a", "switch.a"]))
+    await world.set(M1, "on")  # keeps the delay from running out
+    await world.press("long")
+    await world.press("single")
+    assert world.lit() == ["a"]
+    assert world.hass.states.is_state("switch.a", "on")
+    world.take()
+    await world.press("double")
+    assert ("turn_on", {"entity_id": "switch.a"}) in world.take()
+    world.freezer.move_to("2026-12-22 22:00:00+01:00")
+    await world.wait(0)
+    assert {data["entity_id"] for _, data in world.take()} <= {"light.a"}
+    await world.press("long")
+    assert not world.lit()
+    assert world.hass.states.is_state("switch.a", "off")
+
+
+async def test_socket_with_home_assistant_scene(world: World) -> None:
+    """A ready-made scene need not include the socket."""
+    calls = async_mock_service(world.hass, "scene", "turn_on")
+    await world.start(
+        automation(
+            devices=["light.a", "switch.a"],
+            scenes=[scene("Day", "07:00", "22:00", scene="scene.relax")],
+        )
+    )
+    await world.set(M1, "on")
+    assert len(calls) == 1
+    assert world.take() == [("turn_on", {"entity_id": ["switch.a"]})]
+
+
 async def test_button(world: World) -> None:
     """Every kind of press has its own action."""
-    await world.start(with_button(lights=["light.a"]))
+    await world.start(with_button(devices=["light.a"]))
     await world.press("single")
     assert world.lit()
     world.take()
@@ -299,7 +358,7 @@ async def test_two_buttons(world: World) -> None:
 async def test_button_outside_scenes(world: World) -> None:
     """The button has its own colour for the time without a scene."""
     await world.start(
-        with_button(lights=["light.a"], scenes=[scene("Evening", "sunset", "22:00")])
+        with_button(devices=["light.a"], scenes=[scene("Evening", "sunset", "22:00")])
     )
     await world.press("single")
     data = world.take()[-1][1]
@@ -369,7 +428,7 @@ async def test_zigbee2mqtt(world: World, mqtt_mock) -> None:
 
     key = remote["signals"][0]["key"]
     config = automation(
-        lights=["light.a"],
+        devices=["light.a"],
         buttons=[button(remote["id"], single=key, double=None, long=None)],
     )
     await world.start(config)

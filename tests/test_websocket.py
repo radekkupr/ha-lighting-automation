@@ -1,5 +1,7 @@
 """The commands behind the panel."""
 
+from homeassistant.const import EntityCategory
+from homeassistant.helpers import entity_registry as er
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -44,10 +46,10 @@ async def test_save_get_delete(hass, client) -> None:
 @pytest.mark.parametrize(
     "changes",
     [
-        {"lights": []},
+        {"devices": []},
         {"scenes": []},
         {"motion__sensors": []},
-        {"lights": ["switch.a"]},
+        {"devices": ["climate.a"]},
         {"scenes": [scene("a", "07:00", "12:00"), scene("b", "11:00", "13:00")]},
         {"scenes": [scene("a", "07:00", "12:00", "red")]},
         {
@@ -70,6 +72,7 @@ async def test_migration(hass, hass_storage, hass_ws_client) -> None:
     """Automations made with version 0.1 keep working."""
     old = automation()
     del old["buttons"], old["button_look"]
+    old["lights"] = old.pop("devices")
     press = button()["press"]
     old["motion"]["enabled"] = True
     old["button"] = {
@@ -86,6 +89,37 @@ async def test_migration(hass, hass_storage, hass_ws_client) -> None:
     await hass.async_block_till_done()
     result = (await ask(await hass_ws_client(hass), "get"))["result"]
     assert result["automations"] == [automation(buttons=[button()])]
+
+
+async def test_migration_from_lights(hass, hass_storage, hass_ws_client) -> None:
+    """Automations made with version 0.2 keep their lights."""
+    old = automation(buttons=[button()])
+    old["lights"] = old.pop("devices")
+    hass_storage[DOMAIN] = {"version": 2, "key": DOMAIN, "data": {"automations": [old]}}
+    entry = MockConfigEntry(domain=DOMAIN)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    result = (await ask(await hass_ws_client(hass), "get"))["result"]
+    assert result["automations"] == [automation(buttons=[button()])]
+
+
+async def test_offered_devices(hass, client) -> None:
+    """Sockets are offered, settings of other devices are not."""
+    registry = er.async_get(hass)
+    lock = registry.async_get_or_create(
+        "switch", "test", "lock", entity_category=EntityCategory.CONFIG
+    )
+    hass.states.async_set(lock.entity_id, "off")
+    hass.states.async_set("switch.boiler", "off")
+    hass.states.async_set("switch.lamp", "off", {"device_class": "outlet"})
+    hass.states.async_set("light.a", "off")
+    result = (await ask(client, "get"))["result"]
+    assert {item["id"]: item["kind"] for item in result["devices"]} == {
+        "light.a": "light",
+        "switch.boiler": "switch",
+        "switch.lamp": "outlet",
+    }
 
 
 async def test_admin_only(hass, client, hass_admin_user) -> None:
