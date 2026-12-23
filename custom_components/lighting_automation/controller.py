@@ -99,6 +99,9 @@ class Controller:
         self.hass = hass
         self.config = config
         self.error: str | None = None
+        self.since = dt_util.utcnow()
+        # What came of the last trigger, shown in the panel.
+        self.last: dict[str, Any] | None = None
         # Lit lights that a person switched on; None until known.
         self.manual = manual
         self._zigbee = zigbee
@@ -122,8 +125,13 @@ class Controller:
 
     # Life cycle
 
-    async def async_start(self) -> None:
-        """Start listening."""
+    async def async_start(self, saved: bool = False) -> None:
+        """Start listening.
+
+        After a person saved the automation, motion that is already going on
+        counts at once. Otherwise somebody setting it up in the room would see
+        nothing happen until they left and came back.
+        """
         motion = self.config["motion"]
         self._scene = self._scene_now()
         if motion["sensors"]:
@@ -158,6 +166,8 @@ class Controller:
         self.manual = lit if self.manual is None else self.manual & lit
         if lit and not any(self._active.values()):
             self._start_timer()
+        if saved and any(self._active.values()):
+            self._motion_detected()
         self.async_schedule_prepare()
 
     @callback
@@ -187,7 +197,12 @@ class Controller:
             light
             for light in self.config["devices"]
             if light not in self._starting
-            and (self.hass.states.is_state(light, STATE_OFF) or light in self._stopping)
+            and (
+                light in self._stopping
+                # Zigbee2MQTT lights are unknown until they report for the first time.
+                or self.hass.states.is_state(light, STATE_OFF)
+                or self.hass.states.is_state(light, STATE_UNKNOWN)
+            )
         ]
 
     def _scene_now(self) -> int | None:
@@ -221,14 +236,37 @@ class Controller:
 
         if active:
             self._cancel_timer()
-            enough = motion["on_mode"] == "any" or all(self._active.values())
-            if enough and self._light_level_ok():
-                self._scene = self._scene_now()
-                unlit = self._unlit()
-                if unlit and (look := self._look()):
-                    self._run(self._turn_on(unlit, look))
+            self._motion_detected()
         elif motion["off_mode"] == "any" or not any(self._active.values()):
             self._start_timer()
+
+    @callback
+    def _motion_detected(self) -> None:
+        """Switch on if all conditions are met and remember the outcome."""
+        motion = self.config["motion"]
+        self._scene = self._scene_now()
+        look = self._look()
+        unlit = self._unlit()
+        if motion["on_mode"] == "all" and not all(self._active.values()):
+            self._note("waiting")
+        elif not self._light_level_ok():
+            self._note("lux", self.hass.states.get(motion["lux"]["sensor"]).state)
+        elif look is None:
+            self._note("no_scene")
+        elif unlit:
+            self._note("on")
+            self._run(self._turn_on(unlit, look))
+        elif self._lit() or self._starting:
+            self._note("already_on")
+        else:
+            self._note("unavailable")
+
+    def _note(self, result: str, value: str | None = None) -> None:
+        self.last = {
+            "at": dt_util.utcnow().isoformat(),
+            "result": result,
+            "value": value,
+        }
 
     def _light_level_ok(self) -> bool:
         lux = self.config["motion"]["lux"]
@@ -243,6 +281,7 @@ class Controller:
 
     @callback
     def _pressed(self, action: str) -> None:
+        self._note("button")
         lit = self._lit()
         if action == "toggle":
             action = "off" if lit else "on"
@@ -406,7 +445,7 @@ class Controller:
         if _has_color(state):
             data |= _color_params(color, state)
             if (
-                state.state == STATE_OFF
+                state.state in (STATE_OFF, STATE_UNKNOWN)
                 and self._ready.get(light) != color
                 and data["brightness"] > SOFT_START_BRIGHTNESS
             ):
@@ -454,6 +493,7 @@ class Controller:
         try:
             await self.hass.services.async_call(domain, service, data, blocking=True)
         except Exception as err:
+            self._note("failed", str(err))
             _LOGGER.warning("%s: %s failed: %s", self.config["name"], service, err)
 
     # Preparing the colour of unlit bulbs

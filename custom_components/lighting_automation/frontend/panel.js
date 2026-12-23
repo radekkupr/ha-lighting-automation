@@ -224,6 +224,15 @@ nav b{display:none}nav button{flex:none;width:auto;white-space:nowrap}nav .add{m
 @supports(-webkit-touch-callout:none){input[type=text],input[type=number],input[type=time],input[type=search],select{font-size:16px!important}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}`;
 
+const timeText = (iso) =>
+  new Date(iso).toLocaleString("cs", {
+    ...(new Date(iso).toDateString() === new Date().toDateString() ? {} : { day: "numeric", month: "numeric" }),
+    hour: "numeric",
+    minute: "2-digit",
+  });
+/* A motion sensor that is on for this long has probably stopped reporting. */
+const STUCK = 30 * 60 * 1000;
+
 class AutomationPanel extends HTMLElement {
   constructor() {
     super();
@@ -258,6 +267,30 @@ class AutomationPanel extends HTMLElement {
     this._hass = hass;
     if (first) this.load();
     else this.showLux();
+  }
+
+  connectedCallback() {
+    this.poll = setInterval(() => this.refreshStatus(), 5000);
+  }
+
+  disconnectedCallback() {
+    clearInterval(this.poll);
+  }
+
+  async refreshStatus() {
+    if (!this.data || this.draft || document.hidden) return;
+    try {
+      const status = await this.call("status");
+      if (!this.data) return;
+      this.data.status = status;
+    } catch {
+      return; // Home Assistant is restarting; the next round tries again.
+    }
+    this.data.automations.forEach((automation, index) => {
+      const target = this.byId(`status-${index}`);
+      const html = this.statusLines(automation);
+      if (target && target.innerHTML !== html) target.innerHTML = html;
+    });
   }
 
   set narrow(narrow) {
@@ -335,10 +368,46 @@ class AutomationPanel extends HTMLElement {
 <div class="row"><label class="switch"><input type="checkbox" id="enabled-${index}" data-enable="${index}" ${automation.enabled ? "checked" : ""} aria-label="${esc(automation.name)} zapnuto"></label>
 <button data-do="edit" data-index="${index}">Upravit</button><button data-do="duplicate" data-index="${index}">Duplikovat</button><button data-do="delete" data-index="${index}">Smazat</button></div></div>
 ${this.data.errors[automation.id] ? '<p class="warn">Tlačítko se nepodařilo připojit. Odeber ho v kroku Spouštěč a přidej znovu.</p>' : ""}
-${this.dayChart(automation)}${this.summary(automation)}</section>`,
+<div id="status-${index}">${this.statusLines(automation)}</div>${this.dayChart(automation)}${this.summary(automation)}</section>`,
     );
     return `<div class="top"><h1>Automatizace</h1><button class="primary" data-do="add">Přidat automatizaci</button></div>
 <div style="margin-top:18px">${cards.join("") || "<p>Zatím tu nic není. Začni tlačítkem Přidat automatizaci.</p>"}</div>`;
+  }
+
+  /* What the automation did last, or why it did nothing. */
+  statusLines(automation) {
+    const { devices, enabled, id, motion } = automation;
+    const status = this.data.status[id];
+    if (!enabled || !status) return "";
+    const lines = motion.sensors.flatMap((sensor) => {
+      const state = this._hass.states[sensor];
+      const name = this.nameOf("motion", sensor);
+      if (!state || state.state === "unavailable") return [["warn", `${name} není dostupný.`]];
+      if (state.state !== "on" || Date.now() - new Date(state.last_changed) < STUCK) return [];
+      return [
+        [
+          "warn",
+          `${name} hlásí pohyb bez přestávky od ${timeText(state.last_changed)}. Dokud neohlásí klid, další pohyb nic nezapne. Zkontroluj baterii a spojení senzoru.`,
+        ],
+      ];
+    });
+    const { last, since } = status;
+    if (!last) lines.push(["mute", `Spuštěno ${timeText(since)}, od té doby ${motion.sensors.length ? "žádný nový pohyb" : "žádný stisk"}.`]);
+    else {
+      const { lux } = motion;
+      const text = {
+        on: "pohyb, zapnuto.",
+        already_on: "pohyb, už bylo zapnuto.",
+        lux: `pohyb, nezapnuto. Osvětlení ${Number(last.value)} lx je mimo ${lux.min} až ${lux.max} lx.`,
+        no_scene: `pohyb, nezapnuto. Na tuto dobu není nastavený ${plainOnly({ devices }) ? "žádný čas" : "čas žádné scény"}.`,
+        waiting: "pohyb, nezapnuto. Čeká se na pohyb u všech senzorů.",
+        unavailable: "pohyb, nezapnuto. Zařízení není dostupné.",
+        failed: `příkaz se nepovedl: ${last.value}`,
+        button: "stisk tlačítka.",
+      }[last.result];
+      lines.push([["on", "already_on", "button"].includes(last.result) ? "mute" : "warn", `Naposledy ${timeText(last.at)}: ${text}`]);
+    }
+    return lines.map(([kind, text]) => `<p class="${kind}" style="margin:10px 0 0">${esc(text)}</p>`).join("");
   }
 
   editor() {

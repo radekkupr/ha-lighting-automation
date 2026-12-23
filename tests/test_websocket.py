@@ -122,6 +122,15 @@ async def test_offered_devices(hass, client) -> None:
     }
 
 
+async def test_status(hass, client) -> None:
+    """Only running automations have a status."""
+    saved = (await ask(client, "save", automation=automation()))["result"]
+    status = (await ask(client, "status"))["result"][saved["id"]]
+    assert status["last"] is None
+    await ask(client, "save", automation={**saved, "enabled": False})
+    assert (await ask(client, "status"))["result"] == {}
+
+
 async def test_admin_only(hass, client, hass_admin_user) -> None:
     """Other users cannot read or change automations."""
     hass_admin_user.groups = []
