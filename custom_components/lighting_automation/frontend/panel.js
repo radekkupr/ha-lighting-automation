@@ -1,5 +1,7 @@
 /* Panel for building automations. Plain web component, no build step. */
 
+/* The integration loads this file as panel.js?v=<version>. */
+const VERSION = new URL(import.meta.url).searchParams.get("v") ?? "";
 const DAY = 1440;
 const PRESSES = [
   ["single", "Krátký stisk", /(^|_| )(single|short|press|click|on)(_|$| )/i],
@@ -215,7 +217,7 @@ nav b{display:none}nav button{flex:none;width:auto;white-space:nowrap}nav .add{m
 .steps button{font-size:14px}main{padding-top:20px}h1{font-size:28px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}`;
 
-class LightingAutomationPanel extends HTMLElement {
+class AutomationPanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
@@ -892,6 +894,13 @@ ${
     }
     button.disabled = true;
     try {
+      // A page left open during an update must not save in the old format.
+      const { version } = await this.call("get");
+      if (version !== VERSION) {
+        button.disabled = false;
+        this.showError("Rozšíření se mezitím aktualizovalo. Obnov stránku a nastav automatizaci znovu.");
+        return;
+      }
       const { name } = await this.call("save", { automation: this.draft });
       this.draft = null;
       await this.load();
@@ -994,5 +1003,5 @@ ${
   }
 }
 
-if (!customElements.get("lighting-automation-panel"))
-  customElements.define("lighting-automation-panel", LightingAutomationPanel);
+const ELEMENT = `automatizace-panel-${VERSION.replaceAll(".", "-")}`;
+if (!customElements.get(ELEMENT)) customElements.define(ELEMENT, AutomationPanel);

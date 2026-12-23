@@ -14,7 +14,7 @@ from homeassistant.helpers import (
 import voluptuous as vol
 
 from .buttons import async_list_buttons
-from .const import DOMAIN
+from .const import DOMAIN, VERSION
 from .manager import Manager
 from .schedule import overlaps
 from .schema import validate
@@ -107,6 +107,7 @@ async def ws_get(
     connection.send_result(
         msg["id"],
         {
+            "version": VERSION,
             "automations": manager.automations,
             "errors": {
                 key: controller.error

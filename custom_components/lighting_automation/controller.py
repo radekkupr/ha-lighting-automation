@@ -371,11 +371,11 @@ class Controller:
         if look["scene"]:
             for light in targets:
                 self._ready.pop(light, None)
-            # The scene need not include the sockets chosen here. It comes last,
-            # so it still decides about those it does include.
+            await self._call("scene", "turn_on", {ATTR_ENTITY_ID: look["scene"]})
+            # The scene may leave out the sockets chosen here, or store them as
+            # off; the automation still switches them on.
             if switches := [light for light in lights if _is_switch(light)]:
                 await self._call("switch", "turn_on", {ATTR_ENTITY_ID: switches})
-            await self._call("scene", "turn_on", {ATTR_ENTITY_ID: look["scene"]})
             return
         self._starting.update(lights)
         try:
