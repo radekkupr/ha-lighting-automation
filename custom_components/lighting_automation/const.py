@@ -1,12 +1,12 @@
 """Constants for Lighting Automation."""
 
 DOMAIN = "lighting_automation"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
-PANEL_URL_PATH = "lighting-automation"
+PANEL_URL_PATH = "automatizace"
 STATIC_URL = "/lighting_automation_static"
 
-STORAGE_VERSION = 1
+STORAGE_VERSION = 2
 
 # Commands we sent ourselves are reported back by the bulbs within this window.
 COMMAND_WINDOW = 10

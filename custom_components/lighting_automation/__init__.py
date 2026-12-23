@@ -35,6 +35,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Start the automations and add the panel."""
+    if entry.title == "Lighting Automation":  # the name used by version 0.1
+        hass.config_entries.async_update_entry(entry, title="Automatizace")
     manager = Manager(hass)
     await manager.async_load()
     hass.data[DOMAIN] = manager
@@ -42,8 +44,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass,
         frontend_url_path=PANEL_URL_PATH,
         webcomponent_name="lighting-automation-panel",
-        sidebar_title="Světla",
-        sidebar_icon="mdi:lightbulb-auto",
+        sidebar_title="Automatizace",
+        sidebar_icon="mdi:home-automation",
         module_url=f"{STATIC_URL}/panel.js?v={VERSION}",
         require_admin=True,
     )
