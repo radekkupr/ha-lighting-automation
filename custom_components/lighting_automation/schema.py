@@ -91,7 +91,9 @@ AUTOMATION = vol.Schema(
         ),
         vol.Required("name"): vol.All(str, vol.Strip, vol.Length(min=1, max=100)),
         vol.Required("enabled"): bool,
-        vol.Required("lights"): vol.All([_entity("light")], vol.Length(min=1)),
+        vol.Required("devices"): vol.All(
+            [_entity("(light|switch)")], vol.Length(min=1)
+        ),
         vol.Required("motion"): vol.Schema(
             {
                 vol.Required("sensors"): [_entity("binary_sensor")],
@@ -128,9 +130,17 @@ def validate(data: dict[str, Any]) -> dict[str, Any]:
     return config
 
 
-def migrate(config: dict[str, Any]) -> dict[str, Any]:
-    """Convert an automation stored by version 0.1."""
+def migrate(config: dict[str, Any], version: int) -> dict[str, Any]:
+    """Convert an automation stored in an older format."""
     config = dict(config)
+    if version < 2:
+        _migrate_triggers(config)
+    config["devices"] = config.pop("lights")
+    return config
+
+
+def _migrate_triggers(config: dict[str, Any]) -> None:
+    """Allow several buttons; version 0.1 had a single optional one."""
     motion = dict(config["motion"])
     if not motion.pop("enabled"):
         motion["sensors"] = []
@@ -146,4 +156,3 @@ def migrate(config: dict[str, Any]) -> dict[str, Any]:
         "brightness": button["brightness"],
         "color": button["color"],
     }
-    return config

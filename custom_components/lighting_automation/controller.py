@@ -1,4 +1,4 @@
-"""Run one lighting automation."""
+"""Run one automation."""
 
 from __future__ import annotations
 
@@ -51,6 +51,10 @@ from .zigbee2mqtt import Zigbee2Mqtt
 _LOGGER = logging.getLogger(__name__)
 
 
+def _is_switch(entity_id: str) -> bool:
+    return entity_id.startswith("switch.")
+
+
 def _color_params(color: str, state: State) -> dict[str, Any]:
     """Return the color part of a light.turn_on call for this light."""
     if not color.startswith("k:"):
@@ -78,7 +82,11 @@ def _shown_color(state: State) -> Any:
 
 
 class Controller:
-    """Listen to the triggers of one automation and drive its lights."""
+    """Listen to the triggers of one automation and drive its devices.
+
+    The names speak of lights, but sockets and switches take part in everything
+    except brightness and colour.
+    """
 
     def __init__(
         self,
@@ -130,7 +138,7 @@ class Controller:
             )
         self._unsubs.append(
             async_track_state_change_event(
-                self.hass, self.config["lights"], self._light_changed
+                self.hass, self.config["devices"], self._light_changed
             )
         )
         self._unsubs.append(
@@ -170,14 +178,14 @@ class Controller:
     def _lit(self) -> list[str]:
         return [
             light
-            for light in self.config["lights"]
+            for light in self.config["devices"]
             if self.hass.states.is_state(light, STATE_ON)
         ]
 
     def _unlit(self) -> list[str]:
         return [
             light
-            for light in self.config["lights"]
+            for light in self.config["devices"]
             if light not in self._starting
             and (self.hass.states.is_state(light, STATE_OFF) or light in self._stopping)
         ]
@@ -239,7 +247,7 @@ class Controller:
         if action == "toggle":
             action = "off" if lit else "on"
         if action == "off":
-            self._run(self._turn_off(self.config["lights"]))
+            self._run(self._turn_off(self.config["devices"]))
             return
         self._scene = self._scene_now()
         if action == "next":
@@ -247,10 +255,10 @@ class Controller:
             shown = self._override if self._override is not None else self._scene
             if lit:
                 self._override = 0 if shown is None else (shown + 1) % count
-        self.manual.update(self.config["lights"])
+        self.manual.update(self.config["devices"])
         self._generation += 1
         look = self._look() or {**self.config["button_look"], "scene": None}
-        self._run(self._turn_on(self.config["lights"], look))
+        self._run(self._turn_on(self.config["devices"], look))
         self._cancel_timer()
         if not any(self._active.values()):
             self._start_timer()
@@ -315,7 +323,7 @@ class Controller:
             now = time.monotonic()
             lights = [
                 light
-                for light in self.config["lights"]
+                for light in self.config["devices"]
                 if light not in keep
                 and (
                     self.hass.states.is_state(light, STATE_ON)
@@ -341,18 +349,32 @@ class Controller:
         self._stopping.update(
             light for light in lights if self.hass.states.is_state(light, STATE_ON)
         )
-        await self._call("light", "turn_off", {ATTR_ENTITY_ID: lights})
+        by_domain = {
+            "light": [light for light in lights if not _is_switch(light)],
+            "switch": [light for light in lights if _is_switch(light)],
+        }
+        await asyncio.gather(
+            *(
+                self._call(domain, "turn_off", {ATTR_ENTITY_ID: ids})
+                for domain, ids in by_domain.items()
+                if ids
+            )
+        )
 
     # Switching on
 
     async def _turn_on(self, lights: list[str], look: dict[str, Any]) -> None:
         """Switch lights on without showing the colour they had before."""
         until = time.monotonic() + COMMAND_WINDOW
-        targets = self.config["lights"] if look["scene"] else lights
+        targets = self.config["devices"] if look["scene"] else lights
         self._commanded.update(dict.fromkeys(targets, until))
         if look["scene"]:
             for light in targets:
                 self._ready.pop(light, None)
+            # The scene need not include the sockets chosen here. It comes last,
+            # so it still decides about those it does include.
+            if switches := [light for light in lights if _is_switch(light)]:
+                await self._call("switch", "turn_on", {ATTR_ENTITY_ID: switches})
             await self._call("scene", "turn_on", {ATTR_ENTITY_ID: look["scene"]})
             return
         self._starting.update(lights)
@@ -371,6 +393,9 @@ class Controller:
     ) -> None:
         state = self.hass.states.get(light)
         if state is None or state.state == STATE_UNAVAILABLE:
+            return
+        if _is_switch(light):
+            await self._call("switch", "turn_on", {ATTR_ENTITY_ID: light})
             return
         color = look["color"]
         data = {
@@ -397,6 +422,9 @@ class Controller:
 
     async def _change(self, lights: list[str], look: dict[str, Any]) -> None:
         """Move lit lights to another scene."""
+        lights = [light for light in lights if not _is_switch(light)]
+        if not lights:
+            return
         self._generation += 1
         fade = self.config["fade"]
         until = time.monotonic() + COMMAND_WINDOW + fade
@@ -449,7 +477,7 @@ class Controller:
         if look is None or look["scene"]:
             return
         for light in self._unlit():
-            if self._ready.get(light) == look["color"]:
+            if _is_switch(light) or self._ready.get(light) == look["color"]:
                 continue
             state = self.hass.states.get(light)
             color = look["color"]

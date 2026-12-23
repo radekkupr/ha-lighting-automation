@@ -29,7 +29,7 @@ BASE: dict[str, Any] = {
     "id": "0" * 32,
     "name": "Hall",
     "enabled": True,
-    "lights": ["light.a", "light.b"],
+    "devices": ["light.a", "light.b"],
     "motion": {
         "sensors": ["binary_sensor.m1", "binary_sensor.m2"],
         "on_mode": "any",

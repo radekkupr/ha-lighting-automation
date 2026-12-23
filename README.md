@@ -1,11 +1,11 @@
 # Automatizace
 
-Panel v levém menu Home Assistantu, ve kterém si naklikáš automatizaci ve čtyřech krocích. Tato verze ovládá světla, další zařízení přibudou.
+Panel v levém menu Home Assistantu, ve kterém si naklikáš automatizaci ve čtyřech krocích. Tato verze ovládá světla, zásuvky a vypínače, další zařízení přibudou.
 
-1. **Světla.** Najdeš je podle názvu nebo místnosti a kliknutím přidáš do seznamu. Všechna se chovají stejně.
-2. **Spouštěč.** Stejným hledáním přidáš senzory pohybu, tlačítka, nebo obojí. U více senzorů zvolíš, zda stačí kterýkoliv, nebo musí hlásit pohyb všechny, a to zvlášť pro rozsvícení a zhasnutí. Rozsvícení pohybem můžeš omezit na rozsah osvětlení v luxech.
-3. **Scény.** Pro každou denní dobu jas a barva, nebo hotová scéna z Home Assistantu. Čas je pevný, nebo podle západu slunce s posunem.
-4. **Zhasnutí.** Prodleva bez pohybu a volba, zda zhasínat i ručně rozsvícené světlo.
+1. **Zařízení.** Světla, zásuvky a vypínače najdeš podle názvu nebo místnosti a kliknutím přidáš do seznamu. Všechno se zapne a vypne společně.
+2. **Spouštěč.** Stejným hledáním přidáš senzory pohybu, tlačítka, nebo obojí. U více senzorů zvolíš, zda stačí kterýkoliv, nebo musí hlásit pohyb všechny, a to zvlášť pro zapnutí a vypnutí. Zapnutí pohybem můžeš omezit na rozsah osvětlení v luxech.
+3. **Scény.** Pro každou denní dobu jas a barva, nebo hotová scéna z Home Assistantu. Čas je pevný, nebo podle západu slunce s posunem. U samotných zásuvek se nastavují jen časy, kdy má pohyb zapínat.
+4. **Vypnutí.** Prodleva bez pohybu a volba, zda vypínat i to, co zapneš ručně.
 
 ## Instalace
 
@@ -24,9 +24,9 @@ Zkopíruj složku `custom_components/lighting_automation` do `config/custom_comp
 
 V levém menu se objeví položka **Automatizace**. Vidí ji jen správci.
 
-Než novou automatizaci zapneš, vypni původní automatizace, které ovládají stejná světla.
+Než novou automatizaci zapneš, vypni původní automatizace, které ovládají stejná zařízení.
 
-**Aktualizace z verze 0.1:** uložené automatizace zůstanou, jen se převedou na nový formát. Zpět na 0.1 je pak už nejde načíst, takže si před aktualizací udělej zálohu.
+**Aktualizace ze starší verze:** uložené automatizace zůstanou, jen se převedou na nový formát. Ve starší verzi je pak už nejde načíst, takže si před aktualizací udělej zálohu.
 
 ## Jak se chová
 
@@ -34,14 +34,16 @@ Než novou automatizaci zapneš, vypni původní automatizace, které ovládají
 - Když začne jiná denní doba a světlo svítí, plynule přejde na novou scénu.
 - Po ručním zhasnutí rozsvítí hned další pohyb. Senzor ho ale musí ohlásit znovu, tedy přejít ze stavu bez pohybu do stavu s pohybem.
 - Osvětlení se kontroluje jen ve chvíli, kdy senzor ohlásí pohyb. Pokud senzor osvětlení nehlásí hodnotu, světlo se rozsvítí.
+- Zásuvky se chovají stejně jako světla, jen nemají jas a barvu. Tlačítko je zapne kdykoliv, i mimo nastavené časy.
+- Vypínače, které jsou jen nastavením jiného zařízení (například dětský zámek), se nenabízejí.
 - „Další scéna“ platí do zhasnutí nebo do začátku další denní doby.
 - Scéna, kterou posun západu slunce během roku vytlačí, se ten den přeskočí. Například „západ slunce až 17:30“ platí jen v zimě.
 
-Integrace řídí světla sama a v seznamu automatizací Home Assistantu nic nevytváří.
+Integrace řídí zařízení sama a v seznamu automatizací Home Assistantu nic nevytváří.
 
 ## Probliknutí předchozí barvy
 
-- **Žárovky v Zigbee2MQTT s volbou `execute_if_off`** dostanou barvu už zhasnuté a rozsvítí se rovnou správně. Integrace tuto volbu v žárovce sama zapne. V kroku Světla je u nich napsáno „barvu umí přijmout zhasnuté“.
+- **Žárovky v Zigbee2MQTT s volbou `execute_if_off`** dostanou barvu už zhasnuté a rozsvítí se rovnou správně. Integrace tuto volbu v žárovce sama zapne. V kroku Zařízení je u nich napsáno „barvu umí přijmout zhasnuté“.
 - **Ostatní žárovky** se při změně barvy nejdřív rozsvítí na 2 % ve správné barvě a za 0,35 sekundy přejdou na plný jas. Předchozí barva tak může být vidět jen velmi slabě.
 - **Hotové scény z Home Assistantu** se spouštějí tak, jak jsou, takže u nich předchozí barva probliknout může.
 - Skupiny vytvořené v Zigbee2MQTT se chovají jako ostatní žárovky. Pro přípravu barvy vyber žárovky jednotlivě.

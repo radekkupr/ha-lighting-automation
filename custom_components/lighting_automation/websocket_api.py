@@ -56,6 +56,23 @@ def _entity(hass: HomeAssistant, state: State) -> dict[str, Any]:
     }
 
 
+def _by_area(item: dict[str, Any]) -> tuple[str, str]:
+    return ((item["area"] or "\uffff").lower(), item["name"].lower())
+
+
+def _switches(hass: HomeAssistant) -> list[dict[str, Any]]:
+    """List sockets and switches, without the settings of other devices."""
+    registry = er.async_get(hass)
+    found = []
+    for state in hass.states.async_all("switch"):
+        entity = registry.async_get(state.entity_id)
+        if entity and (entity.entity_category or entity.hidden_by):
+            continue
+        outlet = state.attributes.get("device_class") == "outlet"
+        found.append({**_entity(hass, state), "kind": "outlet" if outlet else "switch"})
+    return found
+
+
 def _button_area(hass: HomeAssistant, button_id: str) -> str | None:
     if not button_id.startswith("device:"):
         state = hass.states.get(button_id)
@@ -83,7 +100,7 @@ async def ws_get(
                 for state in hass.states.async_all(domain)
                 if classes is None or state.attributes.get("device_class") in classes
             ),
-            key=lambda item: ((item["area"] or "\uffff").lower(), item["name"].lower()),
+            key=_by_area,
         )
 
     sunset = sunset_today(hass)
@@ -101,10 +118,18 @@ async def ws_get(
                 "earliest": sunset.earliest,
                 "latest": sunset.latest,
             },
-            "lights": [
-                {**light, "prepares": manager.zigbee.bulb(light["id"]) is not None}
-                for light in entities("light")
-            ],
+            "devices": sorted(
+                [
+                    {
+                        **light,
+                        "kind": "light",
+                        "prepares": manager.zigbee.bulb(light["id"]) is not None,
+                    }
+                    for light in entities("light")
+                ]
+                + _switches(hass),
+                key=_by_area,
+            ),
             "motion": entities("binary_sensor", MOTION_CLASSES),
             "lux": entities("sensor", {"illuminance"}),
             "scenes": entities("scene"),
