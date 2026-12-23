@@ -49,9 +49,10 @@ class Manager:
 
     async def _async_run(self, _hass: HomeAssistant) -> None:
         self._started = True
-        await self.zigbee.async_start()
         for config in self.automations:
             await self._async_restart(config)
+        # Last, so that trouble with MQTT cannot keep the automations from running.
+        await self.zigbee.async_start()
 
     @callback
     def _async_prepare_all(self) -> None:
@@ -69,7 +70,7 @@ class Manager:
         self.controllers.clear()
         self.zigbee.async_stop()
 
-    async def _async_restart(self, config: dict[str, Any]) -> None:
+    async def _async_restart(self, config: dict[str, Any], saved: bool = False) -> None:
         old = self.controllers.pop(config["id"], None)
         if old:
             old.async_stop()
@@ -78,7 +79,7 @@ class Manager:
                 self.hass, config, self.zigbee, old.manual if old else None
             )
             self.controllers[config["id"]] = controller
-            await controller.async_start()
+            await controller.async_start(saved)
 
     async def _async_save(self) -> None:
         await self._store.async_save({"automations": self.automations})
@@ -94,7 +95,7 @@ class Manager:
                 len(self.automations) if index is None else index, config
             )
         await self._async_save()
-        await self._async_restart(config)
+        await self._async_restart(config, saved=True)
 
     async def async_delete(self, automation_id: str) -> None:
         """Remove an automation."""

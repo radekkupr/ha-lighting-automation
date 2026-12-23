@@ -165,6 +165,62 @@ async def test_no_scene_no_light(world: World) -> None:
     assert not world.calls
 
 
+async def test_light_without_a_state_yet(world: World) -> None:
+    """A light that has not reported since the restart is switched on."""
+    world.hass.states.async_set("light.a", "unknown", COLOR)
+    await world.start(automation(devices=["light.a"]))
+    await world.set(M1, "on")
+    assert world.lit() == ["a"]
+
+
+async def test_saved_during_motion(world: World) -> None:
+    """Motion going on while the automation is saved counts, but not at start."""
+    await world.set(M1, "on")
+    await world.start(automation())
+    assert world.lit() == ["a", "b"]
+    await world.manager._async_restart(automation())
+    world.take()
+    for light in ("light.a", "light.b"):
+        await world.set(light, "off", **COLOR)
+    await world.manager._async_restart(automation())
+    await world.hass.async_block_till_done()
+    assert not world.take()
+
+
+@pytest.mark.parametrize(
+    ("changes", "before", "result", "value"),
+    [
+        ({}, {}, "on", None),
+        ({}, {"light.a": "on", "light.b": "on"}, "already_on", None),
+        ({}, {"light.a": "unavailable", "light.b": "unavailable"}, "unavailable", None),
+        ({"motion__on_mode": "all"}, {}, "waiting", None),
+        ({"scenes": [scene("Evening", "18:00", "22:00")]}, {}, "no_scene", None),
+        (
+            {
+                "motion__lux": {
+                    "enabled": True,
+                    "sensor": "sensor.lux",
+                    "min": 0,
+                    "max": 50,
+                }
+            },
+            {"sensor.lux": "80"},
+            "lux",
+            "80",
+        ),
+    ],
+)
+async def test_outcome(world: World, changes, before, result, value) -> None:
+    """The panel can tell why motion did not switch anything on."""
+    config = automation(**changes)
+    for entity_id, state in before.items():
+        world.hass.states.async_set(entity_id, state, COLOR)
+    await world.start(config)
+    await world.set(M1, "on")
+    last = world.manager.controllers[config["id"]].last
+    assert (last["result"], last["value"]) == (result, value)
+
+
 async def test_motion_after_manual_off(world: World) -> None:
     """The next motion switches on again."""
     await world.start(automation())

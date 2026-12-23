@@ -27,6 +27,7 @@ MOTION_CLASSES = {"motion", "occupancy", "presence", "moving"}
 def async_register(hass: HomeAssistant) -> None:
     """Register the commands."""
     websocket_api.async_register_command(hass, ws_get)
+    websocket_api.async_register_command(hass, ws_status)
     websocket_api.async_register_command(hass, ws_save)
     websocket_api.async_register_command(hass, ws_delete)
 
@@ -53,6 +54,14 @@ def _entity(hass: HomeAssistant, state: State) -> dict[str, Any]:
         "name": state.name,
         "area": area.name if area else None,
         "device": device.id if device else None,
+    }
+
+
+def _status(manager: Manager) -> dict[str, Any]:
+    """Tell for each running automation what came of its last trigger."""
+    return {
+        key: {"since": controller.since.isoformat(), "last": controller.last}
+        for key, controller in manager.controllers.items()
     }
 
 
@@ -114,6 +123,7 @@ async def ws_get(
                 for key, controller in manager.controllers.items()
                 if controller.error
             },
+            "status": _status(manager),
             "sunset": {
                 "today": sunset.today,
                 "earliest": sunset.earliest,
@@ -140,6 +150,17 @@ async def ws_get(
             ],
         },
     )
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/status"})
+@websocket_api.require_admin
+@callback
+def ws_status(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Send only what changes while the panel is open."""
+    if manager := _manager(hass, connection, msg):
+        connection.send_result(msg["id"], _status(manager))
 
 
 @websocket_api.websocket_command(
