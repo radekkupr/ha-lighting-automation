@@ -24,6 +24,8 @@ Zkopíruj složku `custom_components/lighting_automation` do `config/custom_comp
 
 V levém menu se objeví položka **Automatizace**. Vidí ji jen správci.
 
+Tlačítko **Duplikovat** v přehledu vytvoří kopii s předponou COPY. Kopie je vypnutá, aby stejná zařízení neřídily dvě automatizace najednou.
+
 Než novou automatizaci zapneš, vypni původní automatizace, které ovládají stejná zařízení.
 
 **Aktualizace ze starší verze:** uložené automatizace zůstanou, jen se převedou na nový formát. Ve starší verzi je pak už nejde načíst, takže si před aktualizací udělej zálohu.

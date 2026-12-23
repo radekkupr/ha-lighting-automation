@@ -325,7 +325,7 @@ class AutomationPanel extends HTMLElement {
       (automation, index) => `<section class="card ${automation.enabled ? "" : "off"}">
 <div class="top"><div><h2>${esc(automation.name)}</h2><span class="mute">${esc(automation.devices.map((id) => this.nameOf("devices", id)).join(", "))}</span></div>
 <div class="row"><label class="switch"><input type="checkbox" id="enabled-${index}" data-enable="${index}" ${automation.enabled ? "checked" : ""} aria-label="${esc(automation.name)} zapnuto"></label>
-<button data-do="edit" data-index="${index}">Upravit</button><button data-do="delete" data-index="${index}">Smazat</button></div></div>
+<button data-do="edit" data-index="${index}">Upravit</button><button data-do="duplicate" data-index="${index}">Duplikovat</button><button data-do="delete" data-index="${index}">Smazat</button></div></div>
 ${this.data.errors[automation.id] ? '<p class="warn">Tlačítko se nepodařilo připojit. Odeber ho v kroku Spouštěč a přidej znovu.</p>' : ""}
 ${this.dayChart(automation)}${this.summary(automation)}</section>`,
     );
@@ -849,6 +849,10 @@ ${
       case "save":
         await this.save(target);
         break;
+      case "duplicate":
+        target.disabled = true;
+        await this.duplicate(index);
+        break;
       case "delete":
         await this.deleteAutomation(index);
         break;
@@ -910,6 +914,27 @@ ${
       button.disabled = false;
       this.showError(this.explain(error));
     }
+  }
+
+  /* The copy starts switched off, or both would drive the same devices. */
+  async duplicate(index) {
+    const { id, ...automation } = copy(this.data.automations[index]);
+    automation.name = `COPY ${automation.name}`.slice(0, 100);
+    automation.enabled = false;
+    try {
+      const created = await this.call("save", { automation, index: index + 1 });
+      this.toast(`Vytvořeno: ${created.name}. Kopie je vypnutá.`, async () => {
+        try {
+          await this.call("delete", { automation_id: created.id });
+        } catch (error) {
+          this.toast(this.explain(error));
+        }
+        await this.load();
+      });
+    } catch (error) {
+      this.toast(this.explain(error));
+    }
+    await this.load();
   }
 
   async deleteAutomation(index) {
