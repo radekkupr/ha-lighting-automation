@@ -144,6 +144,10 @@ class Controller:
                     self.hass, motion["sensors"], self._motion_changed
                 )
             )
+            self._unsubs += [
+                self._zigbee.async_watch(sensor, self._motion_repeated)
+                for sensor in motion["sensors"]
+            ]
         self._unsubs.append(
             async_track_state_change_event(
                 self.hass, self.config["devices"], self._light_changed
@@ -239,6 +243,17 @@ class Controller:
             self._motion_detected()
         elif motion["off_mode"] == "any" or not any(self._active.values()):
             self._start_timer()
+
+    @callback
+    def _motion_repeated(self, sensor: str) -> None:
+        """Handle motion reported by a sensor that has not been clear since.
+
+        That matters only when the light went off meanwhile, by hand or because
+        the sensor never reported that it was clear.
+        """
+        if self._active.get(sensor) and self._unlit():
+            self._cancel_timer()
+            self._motion_detected()
 
     @callback
     def _motion_detected(self) -> None:

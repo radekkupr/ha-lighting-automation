@@ -528,3 +528,69 @@ async def test_zigbee2mqtt(world: World, mqtt_mock) -> None:
     async_fire_mqtt_message(hass, "zigbee2mqtt/Remote/action", "single")
     await hass.async_block_till_done()
     assert [call[1]["brightness"] for call in world.take()] == [255]
+
+
+async def test_repeated_motion(world: World, mqtt_mock) -> None:
+    """Motion reported again switches on a light that went off meanwhile."""
+    hass = world.hass
+    hass.states.async_remove(M1)
+    entity = er.async_get(hass).async_get_or_create(
+        "binary_sensor",
+        "mqtt",
+        "0x03_occupancy_zigbee2mqtt",
+        suggested_object_id="m1",
+    )
+    assert entity.entity_id == M1
+    # Stuck since before the start, as after a restart.
+    hass.states.async_set(M1, "on")
+    config = automation()
+    await world.start(config)
+
+    async def report(topic="Hall/Sensor", **changes) -> None:
+        payload = {"occupancy": True, "battery": 90, "linkquality": 100, **changes}
+        async_fire_mqtt_message(hass, f"zigbee2mqtt/{topic}", json.dumps(payload))
+        await hass.async_block_till_done()
+
+    async def name(friendly_name) -> None:
+        devices = [{"ieee_address": "0x03", "friendly_name": friendly_name}]
+        async_fire_mqtt_message(hass, "zigbee2mqtt/bridge/devices", json.dumps(devices))
+        await hass.async_block_till_done()
+
+    async def dark() -> None:
+        for light in ("light.a", "light.b"):
+            await world.set(light, "off", **COLOR)
+        world.take()
+
+    await name("Hall/Sensor")
+    await dark()
+    await report()
+    assert not world.lit()
+    # The battery level is not motion.
+    await report(battery=80)
+    assert not world.lit()
+    await report(battery=80, linkquality=50)
+    assert world.lit() == ["a", "b"]
+    world.take()
+    await report(battery=80)
+    assert not world.take()
+
+    await dark()
+    await report(battery=80, occupancy=False)
+    await report(battery=80, occupancy=False)
+    assert not world.lit()
+
+    # A renamed sensor is followed under its new name only.
+    await name("Attic")
+    await report()
+    await report()
+    assert not world.lit()
+    await report("Attic")
+    await report("Attic")
+    assert world.lit() == ["a", "b"]
+
+    # A deleted automation no longer listens.
+    await dark()
+    await world.manager.async_delete(config["id"])
+    await report("Attic")
+    assert not world.lit()
+    await world.wait(3)

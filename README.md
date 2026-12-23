@@ -36,6 +36,7 @@ Než novou automatizaci zapneš, vypni původní automatizace, které ovládají
 - Když začne jiná denní doba a světlo svítí, plynule přejde na novou scénu.
 - Po ručním zhasnutí rozsvítí hned další pohyb. Senzor ho ale musí ohlásit znovu, tedy přejít ze stavu bez pohybu do stavu s pohybem.
 - V přehledu je u každé automatizace vidět, co udělala naposledy, nebo proč nic nezapnula. Upozorní i na senzor, který hlásí pohyb bez přestávky déle než půl hodiny.
+- Když zhasneš ručně a senzor ze Zigbee2MQTT ohlásí pohyb znovu, světlo se rozsvítí hned, i když senzor mezitím neohlásil klid.
 - Když automatizaci uložíš nebo zapneš během pohybu, zareaguje hned.
 - Osvětlení se kontroluje jen ve chvíli, kdy senzor ohlásí pohyb. Pokud senzor osvětlení nehlásí hodnotu, světlo se rozsvítí.
 - Zásuvky se chovají stejně jako světla, jen nemají jas a barvu. Tlačítko je zapne kdykoliv, i mimo nastavené časy.
