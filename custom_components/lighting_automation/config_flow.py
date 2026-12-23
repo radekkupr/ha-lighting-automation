@@ -20,4 +20,4 @@ class LightingAutomationConfigFlow(ConfigFlow, domain=DOMAIN):
         """Handle the only step."""
         if user_input is None:
             return self.async_show_form(step_id="user")
-        return self.async_create_entry(title="Lighting Automation", data={})
+        return self.async_create_entry(title="Automatizace", data={})

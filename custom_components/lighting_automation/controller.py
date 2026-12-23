@@ -118,7 +118,7 @@ class Controller:
         """Start listening."""
         motion = self.config["motion"]
         self._scene = self._scene_now()
-        if motion["enabled"]:
+        if motion["sensors"]:
             self._active = {
                 sensor: self.hass.states.is_state(sensor, STATE_ON)
                 for sensor in motion["sensors"]
@@ -136,10 +136,10 @@ class Controller:
         self._unsubs.append(
             async_track_time_change(self.hass, self._minute_changed, second=0)
         )
-        if self.config["button"]["enabled"]:
+        for button in self.config["buttons"]:
             try:
                 self._unsubs += await async_listen(
-                    self.hass, self.config["button"], self.config["name"], self._pressed
+                    self.hass, button, self.config["name"], self._pressed
                 )
             except Exception as err:
                 self.error = "button"
@@ -249,7 +249,7 @@ class Controller:
                 self._override = 0 if shown is None else (shown + 1) % count
         self.manual.update(self.config["lights"])
         self._generation += 1
-        look = self._look() or {**self.config["button"], "scene": None}
+        look = self._look() or {**self.config["button_look"], "scene": None}
         self._run(self._turn_on(self.config["lights"], look))
         self._cancel_timer()
         if not any(self._active.values()):
@@ -444,8 +444,8 @@ class Controller:
 
     async def _prepare(self) -> None:
         look = self._look()
-        if look is None and self.config["button"]["enabled"]:
-            look = {**self.config["button"], "scene": None}
+        if look is None and self.config["buttons"]:
+            look = {**self.config["button_look"], "scene": None}
         if look is None or look["scene"]:
             return
         for light in self._unlit():

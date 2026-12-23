@@ -66,6 +66,24 @@ LUX = vol.Schema(
     }
 )
 
+BUTTON = vol.Schema(
+    {
+        # "device:<device id>" or an event entity
+        vol.Required("source"): vol.All(str, vol.Length(min=1)),
+        vol.Required("press"): vol.Schema(
+            {
+                vol.Required(press): vol.Schema(
+                    {
+                        vol.Required("signal"): vol.Any(None, str),
+                        vol.Required("action"): vol.In(ACTIONS),
+                    }
+                )
+                for press in PRESSES
+            }
+        ),
+    }
+)
+
 AUTOMATION = vol.Schema(
     {
         vol.Optional("id", default=lambda: uuid.uuid4().hex): vol.All(
@@ -76,29 +94,16 @@ AUTOMATION = vol.Schema(
         vol.Required("lights"): vol.All([_entity("light")], vol.Length(min=1)),
         vol.Required("motion"): vol.Schema(
             {
-                vol.Required("enabled"): bool,
                 vol.Required("sensors"): [_entity("binary_sensor")],
                 vol.Required("on_mode"): vol.In(("any", "all")),
                 vol.Required("off_mode"): vol.In(("any", "all")),
                 vol.Required("lux"): LUX,
             }
         ),
-        vol.Required("button"): vol.Schema(
+        vol.Required("buttons"): [BUTTON],
+        # What a button shows while no scene applies.
+        vol.Required("button_look"): vol.Schema(
             {
-                vol.Required("enabled"): bool,
-                # "device:<device id>" or an event entity
-                vol.Required("source"): vol.Any(None, str),
-                vol.Required("press"): vol.Schema(
-                    {
-                        vol.Required(press): vol.Schema(
-                            {
-                                vol.Required("signal"): vol.Any(None, str),
-                                vol.Required("action"): vol.In(ACTIONS),
-                            }
-                        )
-                        for press in PRESSES
-                    }
-                ),
                 vol.Required("brightness"): BRIGHTNESS,
                 vol.Required("color"): _color,
             }
@@ -114,15 +119,31 @@ AUTOMATION = vol.Schema(
 def validate(data: dict[str, Any]) -> dict[str, Any]:
     """Validate an automation, including rules that span several fields."""
     config = AUTOMATION(data)
-    motion, button = config["motion"], config["button"]
-    if not motion["enabled"] and not button["enabled"]:
+    motion = config["motion"]
+    if not motion["sensors"] and not config["buttons"]:
         raise vol.Invalid("no trigger")
-    if motion["enabled"]:
-        if not motion["sensors"]:
-            raise vol.Invalid("no motion sensor")
-        lux = motion["lux"]
-        if lux["enabled"] and (not lux["sensor"] or lux["min"] > lux["max"]):
-            raise vol.Invalid("invalid illuminance range")
-    if button["enabled"] and not button["source"]:
-        raise vol.Invalid("no button")
+    lux = motion["lux"]
+    if lux["enabled"] and (not lux["sensor"] or lux["min"] > lux["max"]):
+        raise vol.Invalid("invalid illuminance range")
+    return config
+
+
+def migrate(config: dict[str, Any]) -> dict[str, Any]:
+    """Convert an automation stored by version 0.1."""
+    config = dict(config)
+    motion = dict(config["motion"])
+    if not motion.pop("enabled"):
+        motion["sensors"] = []
+        motion["lux"] = {**motion["lux"], "enabled": False}
+    config["motion"] = motion
+    button = config.pop("button")
+    config["buttons"] = (
+        [{"source": button["source"], "press": button["press"]}]
+        if button["enabled"]
+        else []
+    )
+    config["button_look"] = {
+        "brightness": button["brightness"],
+        "color": button["color"],
+    }
     return config

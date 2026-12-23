@@ -1,4 +1,4 @@
-/* Panel for Lighting Automation. Plain web component, no build step. */
+/* Panel for building automations. Plain web component, no build step. */
 
 const DAY = 1440;
 const PRESSES = [
@@ -31,40 +31,47 @@ const SERVER_ERRORS = {
 const esc = (value) =>
   String(value ?? "").replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 const copy = (value) => JSON.parse(JSON.stringify(value));
+/* Lower case without accents, so "predsin" finds "Předsíň". */
+const plain = (text) =>
+  String(text ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const LIMIT = 50;
 const css = (color) =>
   COLORS.find((item) => item[1] === color)?.[2] ??
   (/^#[0-9a-f]{6}$/i.test(color) ? color : "#ffd9a0");
 const clock = (minute) =>
   `${String(Math.floor(minute / 60) % 24).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+const pointText = (point) => {
+  if (point.type === "time") return point.at;
+  const offset = Number(point.offset);
+  return offset ? `západ slunce ${offset > 0 ? "+" : "−"} ${Math.abs(offset)} min` : "západ slunce";
+};
 const at = (time) => ({ type: "time", at: time });
 const sunset = (offset) => ({ type: "sunset", offset });
 
 const newAutomation = () => ({
-  name: "Nová automatizace",
+  name: "",
   enabled: true,
   lights: [],
   motion: {
-    enabled: true,
     sensors: [],
     on_mode: "any",
     off_mode: "all",
     lux: { enabled: false, sensor: null, min: 0, max: 50 },
   },
-  button: {
-    enabled: false,
-    source: null,
-    press: {
-      single: { signal: null, action: "toggle" },
-      double: { signal: null, action: "next" },
-      long: { signal: null, action: "off" },
-    },
-    brightness: 70,
-    color: "k:2700",
-  },
+  buttons: [],
+  button_look: { brightness: 70, color: "k:2700" },
   scenes: [newScene("Den", at("07:00"), sunset(0), 100, "k:4000")],
   fade: 30,
   delay: 2,
   off_manual: true,
+});
+const newButton = (source) => ({
+  source,
+  press: {
+    single: { signal: null, action: "toggle" },
+    double: { signal: null, action: "next" },
+    long: { signal: null, action: "off" },
+  },
 });
 const newScene = (name, start, end, brightness, color) => ({
   name,
@@ -149,11 +156,27 @@ p{margin:0 0 14px;max-width:66ch}
 .steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:18px 0 6px}
 .steps button{text-align:left;background:none;border-width:0 0 4px;border-radius:0;padding:6px 2px;color:var(--mute)}
 .steps .current{border-color:var(--acc);color:var(--ink);font-weight:500}.steps .done{border-color:var(--acc)}
-.pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:10px}
+.picker{position:relative}
+.picker input[type=search]{width:100%;padding-left:44px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23808080' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M15.5 15.5L21 21'/%3E%3C/svg%3E") 12px 50%/20px no-repeat}
+.options{position:absolute;z-index:5;left:0;right:0;top:calc(100% + 4px);max-height:min(340px,50dvh);overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #0003;padding:4px}
+.options:empty{display:none}
+.options div{display:flex;gap:4px 12px;justify-content:space-between;align-items:center;min-height:44px;padding:6px 12px;border-radius:8px;cursor:pointer;overflow-wrap:anywhere}
+.options div small{color:var(--mute);font-size:13px;text-align:right;flex:none;max-width:50%}
+.options div:hover,.options .active{background:var(--soft)}
+.options p{margin:0;padding:10px 12px;color:var(--mute)}
+.chosen{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:8px}
+.chosen li{margin:0;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:4px 4px 4px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between;min-height:52px}
+.chosen li>span{overflow-wrap:anywhere}
+.chosen small{display:block;color:var(--mute);font-size:13px}
+.chosen li button,.icon{border-color:transparent;background:none;width:44px;padding:0;font-size:22px;line-height:1;flex:none}
+.empty{border:1px dashed var(--line);border-radius:10px;padding:14px;margin:10px 0 0;color:var(--mute);max-width:none}
+.scene{display:flex;gap:14px;align-items:center;width:100%;text-align:left}
+.scene i{width:32px;height:32px;border-radius:50%;border:1px solid #8a8a8a;flex:none}
+.scene span{flex:1}.scene small{display:block;color:var(--mute);font-size:13px}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--acc)}
 .choice{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
-.pick label,.choice label{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-height:56px;cursor:pointer}
-.pick span{overflow-wrap:anywhere}
-.pick label:has(input:checked),.choice label:has(input:checked){border-color:var(--acc);background:var(--soft)}
+.choice label{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-height:56px;cursor:pointer}
+.choice label:has(input:checked){border-color:var(--acc);background:var(--soft)}
 input[type=checkbox],input[type=radio]{width:20px;height:20px;accent-color:var(--acc);flex:none;margin:0}
 .field{display:block;font-size:14px;color:var(--mute)}
 .field input,.field select{display:block;margin-top:4px;width:100%;color:var(--ink)}
@@ -190,12 +213,24 @@ class LightingAutomationPanel extends HTMLElement {
     this.draft = null;
     this.saved = "";
     this.step = 0;
-    this.query = "";
+    this.active = 0;
+    this.openScene = 0;
     this.failure = "";
     this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="app"><nav aria-label="Automatizace"></nav><main></main></div><div id="toast" role="status"></div>`;
     this.shadowRoot.addEventListener("click", (event) => this.onClick(event));
     this.shadowRoot.addEventListener("input", (event) => this.onInput(event));
     this.shadowRoot.addEventListener("change", (event) => this.onChange(event));
+    this.shadowRoot.addEventListener("keydown", (event) => this.onKey(event));
+    this.shadowRoot.addEventListener("focusin", ({ target }) => {
+      if (target.dataset.picker && !this.quiet) this.showOptions(target.dataset.picker);
+    });
+    this.shadowRoot.addEventListener("focusout", ({ target }) => {
+      if (target.dataset.picker) this.hideOptions(target.dataset.picker);
+    });
+    // Keep the search field focused while an option is clicked.
+    this.shadowRoot.addEventListener("mousedown", (event) => {
+      if (event.target.closest(".options")) event.preventDefault();
+    });
   }
 
   set hass(hass) {
@@ -243,7 +278,7 @@ class LightingAutomationPanel extends HTMLElement {
     const main = this.$("main");
     if (!this.data) {
       main.innerHTML = this.failure
-        ? `<h1>Automatizace světel</h1><p class="warn">${esc(this.failure)}</p><div><button data-do="reload">Zkusit znovu</button></div>`
+        ? `<h1>Automatizace</h1><p class="warn">${esc(this.failure)}</p><div><button data-do="reload">Zkusit znovu</button></div>`
         : "<p>Načítám…</p>";
       return;
     }
@@ -257,7 +292,7 @@ class LightingAutomationPanel extends HTMLElement {
     const item = (action, index, name, note, current) =>
       `<button data-do="${action}" data-index="${index}" class="${current ? "current" : ""}">${esc(name)}<small>${note}</small></button>`;
     this.$("nav").innerHTML =
-      `<button class="menu ${this._narrow ? "narrow" : ""}" data-do="menu" aria-label="Hlavní menu"><svg viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg></button><b>Světla</b>` +
+      `<button class="menu ${this._narrow ? "narrow" : ""}" data-do="menu" aria-label="Hlavní menu"><svg viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg></button><b>Automatizace</b>` +
       item("overview", 0, "Přehled", "Všechny automatizace", !this.draft) +
       this.data.automations
         .map((automation, index) =>
@@ -279,17 +314,17 @@ class LightingAutomationPanel extends HTMLElement {
 <div class="top"><div><h2>${esc(automation.name)}</h2><span class="mute">${esc(automation.lights.map((id) => this.nameOf("lights", id)).join(", "))}</span></div>
 <div class="row"><label class="switch"><input type="checkbox" id="enabled-${index}" data-enable="${index}" ${automation.enabled ? "checked" : ""} aria-label="${esc(automation.name)} zapnuto"></label>
 <button data-do="edit" data-index="${index}">Upravit</button><button data-do="delete" data-index="${index}">Smazat</button></div></div>
-${this.data.errors[automation.id] ? '<p class="warn">Tlačítko se nepodařilo připojit. Vyber ho v kroku Spouštěč znovu.</p>' : ""}
+${this.data.errors[automation.id] ? '<p class="warn">Tlačítko se nepodařilo připojit. Odeber ho v kroku Spouštěč a přidej znovu.</p>' : ""}
 ${this.dayChart(automation)}${this.summary(automation)}</section>`,
     );
-    return `<div class="top"><h1>Automatizace světel</h1><button class="primary" data-do="add">Přidat automatizaci</button></div>
+    return `<div class="top"><h1>Automatizace</h1><button class="primary" data-do="add">Přidat automatizaci</button></div>
 <div style="margin-top:18px">${cards.join("") || "<p>Zatím tu nic není. Začni tlačítkem Přidat automatizaci.</p>"}</div>`;
   }
 
   editor() {
     const last = this.step === STEPS.length - 1;
     const body = [this.stepLights, this.stepTrigger, this.stepScenes, this.stepOff];
-    return `<label class="field">Název automatizace<input type="text" id="name" data-path="name" maxlength="100" value="${esc(this.draft.name)}" style="font-size:22px;font-weight:700;max-width:480px"></label>
+    return `<label class="field">Název automatizace<input type="text" id="name" data-path="name" maxlength="100" placeholder="Například Předsíň" value="${esc(this.draft.name)}" style="font-size:22px;font-weight:700;max-width:480px"></label>
 <div class="steps">${STEPS.map((name, index) => `<button data-do="step" data-index="${index}" class="${index === this.step ? "current" : index < this.step ? "done" : ""}" ${index === this.step ? 'aria-current="step"' : ""}>${index + 1}. ${name}</button>`).join("")}</div>
 <div>${body[this.step].call(this)}</div><p class="warn" id="error" role="alert"></p>
 <div class="footer">${this.step ? `<button data-do="step" data-index="${this.step - 1}">Zpět</button>` : '<button data-do="overview">Zrušit</button>'}
@@ -298,30 +333,21 @@ ${this.dayChart(automation)}${this.summary(automation)}</section>`,
 
   stepLights() {
     return `<h2>Která světla se mají ovládat?</h2><p class="mute">Všechna vybraná světla se budou chovat stejně.</p>
-<input type="search" id="query" placeholder="Hledat světlo nebo místnost" aria-label="Hledat světlo" value="${esc(this.query)}" style="width:100%;margin-bottom:12px"><div id="lights">${this.lightList()}</div>`;
-  }
-
-  lightList() {
-    const query = this.query.toLowerCase();
-    const items = this.withMissing("lights", this.draft.lights).filter((light) =>
-      `${light.name} ${light.area ?? ""} ${light.id}`.toLowerCase().includes(query),
-    );
-    return items.length
-      ? this.pick("lights", items, this.draft.lights, (light) =>
-          light.prepares ? "barvu umí přijmout zhasnuté" : "",
-        )
-      : "<p>Žádné světlo neodpovídá.</p>";
+${this.picker("lights", "Hledat světlo nebo místnost")}
+${this.chosen("lights", this.draft.lights, "Zatím žádné světlo. Najdi ho podle názvu nebo místnosti.", (light) => (light.prepares ? "barvu umí přijmout zhasnuté" : ""))}`;
   }
 
   stepTrigger() {
-    const { motion, button } = this.draft;
-    return `<h2>Co světla rozsvítí?</h2>
-<div class="card">${this.toggle("motion.enabled", motion.enabled, "Senzory pohybu")}${motion.enabled ? this.motionFields(motion) : ""}</div>
-<div class="card">${this.toggle("button.enabled", button.enabled, "Tlačítko")}${button.enabled ? this.buttonFields(button) : ""}</div>`;
+    const { motion, buttons } = this.draft;
+    const none = !motion.sensors.length && !buttons.length;
+    return `<h2>Co automatizaci spustí?</h2><p class="mute">Přidej senzory pohybu, tlačítka, nebo obojí.</p>
+${this.picker("triggers", "Hledat senzor, tlačítko nebo místnost")}
+${none ? '<p class="empty">Zatím žádný spouštěč. Najdi ho podle názvu nebo místnosti.</p>' : ""}
+${motion.sensors.length ? this.motionFields(motion) : ""}${buttons.length ? this.buttonFields(buttons) : ""}
+<details><summary>Nenašel jsi tlačítko?</summary><p class="mute">Zigbee2MQTT ho ohlásí až po prvním použití. Zmáčkni ho jednou krátce, dvojitě i dlouze a potom načti seznam znovu.</p><button data-do="refresh">Načíst seznam znovu</button></details>`;
   }
 
   motionFields(motion) {
-    const sensors = this.withMissing("motion", motion.sensors);
     const many = `<h2>Rozsvítit, když pohyb zaznamená</h2>${this.choice("motion.on_mode", motion.on_mode, [
       ["any", "Kterýkoliv senzor", "Stačí jeden"],
       ["all", "Všechny senzory", "Musí hlásit pohyb současně"],
@@ -329,67 +355,74 @@ ${this.dayChart(automation)}${this.summary(automation)}</section>`,
       ["all", "Všechny senzory", "Nikde už není pohyb"],
       ["any", "Kterýkoliv senzor", "Stačí jeden bez pohybu"],
     ])}`;
-    return `${sensors.length ? this.pick("motion.sensors", sensors, motion.sensors) : "<p>V Home Assistantu není žádný senzor pohybu.</p>"}
-${motion.sensors.length > 1 ? many : ""}${this.luxFields(motion)}`;
+    return `<div class="card" style="margin-top:16px"><div class="top"><h2>Senzory pohybu</h2></div>${this.chosen("motion", motion.sensors)}
+${motion.sensors.length > 1 ? many : ""}${this.luxFields(motion.lux)}</div>`;
   }
 
-  luxFields({ lux, sensors }) {
+  luxFields(lux) {
     if (!this.data.lux.length && !lux.enabled) return "";
-    const devices = this.data.motion
-      .filter((sensor) => sensors.includes(sensor.id))
-      .map((sensor) => sensor.device);
-    const near = (item) => (item.device && devices.includes(item.device) ? 0 : 1);
-    const options = this.withMissing("lux", lux.sensor ? [lux.sensor] : [])
-      .sort((a, b) => near(a) - near(b))
-      .map((item) => [item.id, item.area ? `${item.name} (${item.area})` : item.name]);
-    return `<h2>Podmínka</h2>${this.toggle("motion.lux.enabled", lux.enabled, "Jen při určitém osvětlení (nepovinné)")}
+    return `<div style="margin-top:14px">${this.toggle("motion.lux.enabled", lux.enabled, "Jen při určitém osvětlení")}</div>
 ${
   lux.enabled
-    ? `<div class="grid">${this.select("motion.lux.sensor", lux.sensor, options, "Senzor osvětlení")}
-${this.number("motion.lux.min", lux.min, "Od (lx)", 'min="0"')}${this.number("motion.lux.max", lux.max, "Do (lx)", 'min="0"')}</div><p id="lux" style="margin:10px 0 0"></p>`
+    ? `${lux.sensor ? this.chosen("lux", [lux.sensor]) : this.picker("lux", "Hledat senzor osvětlení")}
+<div class="grid" style="margin-top:12px">${this.number("motion.lux.min", lux.min, "Od (lx)", 'min="0"')}${this.number("motion.lux.max", lux.max, "Do (lx)", 'min="0"')}</div><p id="lux" style="margin:10px 0 0"></p>`
     : ""
 }`;
   }
 
-  buttonFields(button) {
-    const known = this.data.buttons.find((item) => item.id === button.source);
-    const sources = this.data.buttons.map((item) => [item.id, item.name]);
-    if (button.source && !known) sources.push([button.source, "Nenalezené tlačítko"]);
-    const signals = [["", "Nepoužívat"], ...(known?.signals ?? []).map(({ key, name }) => [key, name])];
-    return `<p class="mute">Chybí tu tlačítko nebo některý stisk? Každý stisk na něm jednou vyzkoušej a otevři tuto stránku znovu.</p>
-${this.select("button.source", button.source ?? "", [["", "Vyber tlačítko"], ...sources], "Které tlačítko")}
-${PRESSES.map(([key, label]) => {
-  const press = button.press[key];
-  const options =
-    press.signal && !signals.some(([signal]) => signal === press.signal)
-      ? [...signals, [press.signal, "Nenalezený signál"]]
-      : signals;
-  return `<div class="grid" style="margin-top:12px">${this.select(`button.press.${key}.signal`, press.signal ?? "", options, `${label}: signál`)}${this.select(`button.press.${key}.action`, press.action, ACTIONS, `${label}: co udělá`)}</div>`;
-}).join("")}
-<h2>Světlo mimo nastavené scény</h2><p class="mute">Použije se, když stiskneš tlačítko v době bez scény.</p>${this.colors("button", button)}`;
+  buttonFields(buttons) {
+    const cards = buttons.map((button, index) => {
+      const known = this.data.buttons.find((item) => item.id === button.source);
+      const signals = [["", "Nepoužívat"], ...(known?.signals ?? []).map(({ key, name }) => [key, name])];
+      const path = `buttons.${index}.press`;
+      const matched = PRESSES.some(([key]) => button.press[key].signal);
+      const signal = ([key, label]) => {
+        const value = button.press[key].signal;
+        const options =
+          value && !signals.some(([id]) => id === value) ? [...signals, [value, "Nenalezený stisk"]] : signals;
+        return this.select(`${path}.${key}.signal`, value ?? "", options, label);
+      };
+      return `<div class="card" style="margin-top:16px"><div class="top"><div><h2>${esc(known?.name ?? "Nenalezené tlačítko")}</h2><span class="mute">${esc(["Tlačítko", known?.area].filter(Boolean).join(" · "))}</span></div>
+<button class="icon" data-do="remove-button" data-index="${index}" aria-label="Odebrat ${esc(known?.name ?? "tlačítko")}">×</button></div>
+<div class="grid" style="margin-top:12px">${PRESSES.filter(([key]) => button.press[key].signal)
+        .map(([key, label]) => this.select(`${path}.${key}.action`, button.press[key].action, ACTIONS, label))
+        .join("")}</div>
+${known?.signals.length ? "" : '<p class="warn">Tlačítko zatím nehlásí žádný stisk. Zmáčkni ho, načti seznam znovu a přiřaď stisky.</p>'}
+<details ${matched ? "" : "open"}><summary>Přiřazení stisků</summary><p class="mute">Který signál tlačítka znamená který stisk.</p><div class="grid">${PRESSES.map(signal).join("")}</div></details></div>`;
+    });
+    return `${cards.join("")}<div class="card"><div class="top"><h2>Světlo mimo nastavené scény</h2></div><p class="mute">Použije se, když stiskneš tlačítko v době bez scény.</p>${this.colors("button_look", this.draft.button_look)}</div>`;
   }
 
   stepScenes() {
-    const scenes = this.draft.scenes.map((scene, index) => {
-      const path = `scenes.${index}`;
-      const options = [
-        ["", "Vlastní barva a jas"],
-        ...this.withMissing("scenes", scene.scene ? [scene.scene] : []).map((item) => [
-          item.id,
-          `Scéna z Home Assistantu: ${item.name}`,
-        ]),
-      ];
-      return `<div class="card" style="margin-top:16px"><div class="top"><label class="field" style="flex:1 1 200px">Název scény<input type="text" id="${path}.name" data-path="${path}.name" maxlength="100" value="${esc(scene.name)}"></label><button data-do="remove-scene" data-index="${index}">Odebrat</button></div>
-<div class="times">${this.point(`${path}.start`, scene.start, "Od")}${this.point(`${path}.end`, scene.end, "Do")}</div>
-${this.select(`${path}.scene`, scene.scene ?? "", options, "Vzhled")}
-${scene.scene ? '<p class="mute" style="margin:10px 0 0">U hotové scény může po rozsvícení krátce probliknout předchozí barva.</p>' : this.colors(path, scene)}</div>`;
-    });
-    return `<h2>Jak má světlo svítit během dne?</h2><div id="day">${this.dayWithNotes()}</div>${scenes.join("")}
+    const scenes = this.draft.scenes.map((scene, index) =>
+      index === this.openScene ? this.sceneFields(scene, index) : this.sceneRow(scene, index),
+    );
+    return `<h2>Jak má světlo svítit během dne?</h2><div id="day">${this.dayWithNotes()}</div><div style="margin-top:16px">${scenes.join("")}</div>
 <button data-do="add-scene">Přidat scénu</button><div style="max-width:300px;margin:20px 0">${this.number("fade", this.draft.fade, "Plynulý přechod mezi scénami (s)", 'min="0" max="600"')}</div>`;
   }
 
+  sceneRow(scene, index) {
+    const ready = scene.scene !== null;
+    const look = ready ? this.nameOf("scenes", scene.scene) || "scéna není vybraná" : `jas ${scene.brightness} %`;
+    return `<button class="card scene" data-do="open-scene" data-index="${index}" aria-expanded="false"><i style="background:${ready ? "linear-gradient(135deg,#ffd9a0 50%,#ffb066 50%)" : css(scene.color)}"></i><span>${esc(scene.name)}<small>${esc(`${pointText(scene.start)} až ${pointText(scene.end)}, ${look}`)}</small></span>Upravit</button>`;
+  }
+
+  sceneFields(scene, index) {
+    const path = `scenes.${index}`;
+    const ready = scene.scene !== null;
+    const look = !ready
+      ? this.colors(path, scene)
+      : `<div style="margin-top:12px">${scene.scene ? this.chosen(path, [scene.scene]) : this.picker(path, "Hledat scénu")}</div><p class="mute" style="margin:10px 0 0">U hotové scény může po rozsvícení krátce probliknout předchozí barva.</p>`;
+    return `<div class="card"><div class="top"><label class="field" style="flex:1 1 200px">Název scény<input type="text" id="${path}.name" data-path="${path}.name" maxlength="100" value="${esc(scene.name)}"></label><button data-do="remove-scene" data-index="${index}">Odebrat</button></div>
+<div class="times">${this.point(`${path}.start`, scene.start, "Od")}${this.point(`${path}.end`, scene.end, "Do")}</div>
+${this.choice(`${path}.ready`, ready ? "yes" : "no", [
+  ["no", "Vlastní barva a jas", "Naklikáš tady"],
+  ["yes", "Hotová scéna", "Z Home Assistantu"],
+])}${look}</div>`;
+  }
+
   stepOff() {
-    const motion = this.draft.motion.enabled;
+    const motion = this.draft.motion.sensors.length > 0;
     return `<h2>Kdy se má světlo zhasnout?</h2><div class="card"><div style="max-width:300px">${this.number("delay", this.draft.delay, motion ? "Prodleva bez pohybu (min)" : "Doba svícení (min)", 'min="0" max="1440" step="0.5"')}</div>
 <div style="margin-top:12px">${this.toggle("off_manual", this.draft.off_manual, motion ? "Zhasínat i světlo rozsvícené ručně nebo tlačítkem" : "Zhasínat samo po této době")}</div></div>
 <h2>Shrnutí</h2><div id="summary">${this.summary(this.draft)}</div>${this.dayChart(this.draft)}`;
@@ -401,23 +434,131 @@ ${scene.scene ? '<p class="mute" style="margin:10px 0 0">U hotové scény může
     return this.data[kind].find((item) => item.id === id)?.name ?? id;
   }
 
-  withMissing(kind, ids) {
-    const known = this.data[kind];
-    return [
-      ...known,
-      ...ids
-        .filter((id) => !known.some((item) => item.id === id))
-        .map((id) => ({ id, name: id, area: "Nenalezeno" })),
-    ];
+  /* What a search field offers and what choosing an item does. */
+  source(name) {
+    const { lights, motion } = this.draft;
+    if (name === "lights")
+      return {
+        items: this.data.lights.filter((item) => !lights.includes(item.id)),
+        add: (item) => lights.push(item.id),
+      };
+    if (name === "triggers") {
+      const kind = (items, label) => items.map((item) => ({ ...item, kind: label }));
+      return {
+        items: [
+          ...kind(
+            this.data.motion.filter((item) => !motion.sensors.includes(item.id)),
+            "Pohyb",
+          ),
+          ...kind(this.data.buttons, "Tlačítko"),
+        ],
+        add: (item) => {
+          if (item.kind === "Pohyb") motion.sensors.push(item.id);
+          else this.addButton(item);
+        },
+      };
+    }
+    if (name === "lux") {
+      const devices = this.data.motion
+        .filter((item) => motion.sensors.includes(item.id))
+        .map((item) => item.device);
+      const near = (item) => (item.device && devices.includes(item.device) ? 0 : 1);
+      return {
+        items: [...this.data.lux].sort((a, b) => near(a) - near(b)),
+        add: (item) => (motion.lux.sensor = item.id),
+      };
+    }
+    return {
+      items: this.data.scenes,
+      add: (item) => this.assign(`${name}.scene`, item.id),
+    };
   }
 
-  pick(path, items, chosen, note = () => "") {
-    return `<div class="pick">${items
-      .map((item) => {
+  matches(name) {
+    const words = plain(this.id(`find-${name}`).value).split(/\s+/).filter(Boolean);
+    return this.source(name).items.filter((item) => {
+      const text = plain(`${item.name} ${item.area ?? ""} ${item.kind ?? ""} ${item.id}`);
+      return words.every((word) => text.includes(word));
+    });
+  }
+
+  picker(name, label) {
+    return `<div class="picker"><input type="search" id="find-${name}" data-picker="${name}" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="options-${name}" aria-label="${label}" placeholder="${label}" autocomplete="off"><div class="options" id="options-${name}" role="listbox" aria-label="${label}"></div></div>`;
+  }
+
+  showOptions(name, active = 0) {
+    const found = this.matches(name);
+    const shown = found.slice(0, LIMIT);
+    this.active = Math.max(0, Math.min(active, shown.length - 1));
+    const input = this.id(`find-${name}`);
+    const list = this.id(`options-${name}`);
+    const rest =
+      found.length > LIMIT ? `<p>Zobrazeno prvních ${LIMIT} z ${found.length}. Upřesni hledání.</p>` : "";
+    const nothing = input.value ? "Nic neodpovídá. Zkus jiný název nebo místnost." : "Není z čeho vybírat.";
+    list.innerHTML = shown.length
+      ? shown
+          .map(
+            (item, index) =>
+              `<div role="option" id="option-${name}-${index}" data-do="pick" data-name="${name}" data-id="${esc(item.id)}" aria-selected="${index === this.active}" class="${index === this.active ? "active" : ""}"><span>${esc(item.name)}</span><small>${esc([item.kind, item.area].filter(Boolean).join(" · "))}</small></div>`,
+          )
+          .join("") + rest
+      : `<p>${nothing}</p>`;
+    input.setAttribute("aria-expanded", "true");
+    if (shown.length) input.setAttribute("aria-activedescendant", `option-${name}-${this.active}`);
+    else input.removeAttribute("aria-activedescendant");
+    list.querySelector(".active")?.scrollIntoView({ block: "nearest" });
+  }
+
+  hideOptions(name) {
+    const list = this.id(`options-${name}`);
+    if (!list) return;
+    list.innerHTML = "";
+    this.id(`find-${name}`).setAttribute("aria-expanded", "false");
+  }
+
+  choose(name, id) {
+    const { items, add } = this.source(name);
+    add(items.find((item) => item.id === id));
+    // The field stays focused and empty, but closed so the added item shows.
+    this.quiet = true;
+    this.render();
+    this.quiet = false;
+  }
+
+  chosen(name, ids, empty = "", note = () => "") {
+    if (!ids.length) return empty ? `<p class="empty">${empty}</p>` : "";
+    const kind = name.startsWith("scenes.") ? "scenes" : name;
+    return `<ul class="chosen">${ids
+      .map((id) => {
+        const item = this.data[kind].find((known) => known.id === id) ?? { name: id, area: "Nenalezeno" };
         const small = [item.area, note(item)].filter(Boolean).join(" · ");
-        return `<label><input type="checkbox" id="${path}-${esc(item.id)}" data-list="${path}" value="${esc(item.id)}" ${chosen.includes(item.id) ? "checked" : ""}><span>${esc(item.name)}<small>${esc(small)}</small></span></label>`;
+        return `<li><span>${esc(item.name)}<small>${esc(small)}</small></span><button data-do="unpick" data-name="${name}" data-id="${esc(id)}" aria-label="Odebrat ${esc(item.name)}">×</button></li>`;
       })
-      .join("")}</div>`;
+      .join("")}</ul>`;
+  }
+
+  unpick(name, id) {
+    const { lights, motion } = this.draft;
+    if (name === "lights") lights.splice(lights.indexOf(id), 1);
+    else if (name === "motion") {
+      motion.sensors.splice(motion.sensors.indexOf(id), 1);
+      if (!motion.sensors.length) motion.lux.enabled = false;
+    } else if (name === "lux") motion.lux.sensor = null;
+    else this.assign(`${name}.scene`, "");
+    this.render();
+  }
+
+  /* A remote with more keys can be added repeatedly; each time it takes the
+     signals that are still free. */
+  addButton(item) {
+    const button = newButton(item.id);
+    const taken = this.draft.buttons
+      .filter(({ source }) => source === item.id)
+      .flatMap(({ press }) => Object.values(press).map(({ signal }) => signal));
+    const free = item.signals.filter(({ key, name }) => !taken.includes(key) && !/release/i.test(name));
+    for (const [key, , pattern] of PRESSES)
+      button.press[key].signal = free.find(({ name }) => pattern.test(name))?.key ?? null;
+    this.draft.buttons.push(button);
   }
 
   toggle(path, value, label) {
@@ -459,15 +600,13 @@ ${scene.scene ? '<p class="mute" style="margin:10px 0 0">U hotové scény může
 
   dayChart({ scenes }) {
     const sun = this.data.sunset;
-    const text = (point) =>
-      point.type === "time" ? point.at : `západ slunce ${point.offset ? `${point.offset} min` : ""}`;
     const label = scenes
-      .map((scene) => `${scene.name}: ${text(scene.start)} až ${text(scene.end)}`)
+      .map((scene) => `${scene.name}: ${pointText(scene.start)} až ${pointText(scene.end)}`)
       .join("; ");
     const bars = scenes.flatMap((scene) =>
       pieces(scene, sun).map(
         ([first, last]) =>
-          `<i title="${esc(scene.name)}" style="left:${first / 14.4}%;width:calc(${(last - first) / 14.4}% - 2px);height:${scene.scene ? 50 : 12 + scene.brightness * 0.62}%;background:${scene.scene ? "repeating-linear-gradient(45deg,#ffd9a0 0 8px,#ffb066 8px 16px)" : css(scene.color)}"></i>`,
+          `<i title="${esc(scene.name)}" style="left:${first / 14.4}%;width:calc(${(last - first) / 14.4}% - 2px);height:${scene.scene !== null ? 50 : 12 + scene.brightness * 0.62}%;background:${scene.scene !== null ? "repeating-linear-gradient(45deg,#ffd9a0 0 8px,#ffb066 8px 16px)" : css(scene.color)}"></i>`,
       ),
     );
     const line =
@@ -489,27 +628,27 @@ ${scene.scene ? '<p class="mute" style="margin:10px 0 0">U hotové scény může
     );
   }
 
-  summary({ motion, button, delay, off_manual: offManual }) {
+  summary({ motion, buttons, delay, off_manual: offManual }) {
     const lines = [];
     const many = motion.sensors.length > 1;
     const time = Number(delay) ? `${String(delay).replace(".", ",")} min` : "hned";
-    if (motion.enabled) {
+    if (motion.sensors.length) {
       const names = motion.sensors.map((id) => this.nameOf("motion", id)).join(", ");
       const who = !many ? "senzor" : motion.on_mode === "any" ? "kterýkoliv ze senzorů" : "všechny senzory";
       const verb = many && motion.on_mode === "all" ? "zaznamenají" : "zaznamená";
       const lux = motion.lux.enabled
         ? ` a ${this.nameOf("lux", motion.lux.sensor)} ukazuje ${motion.lux.min} až ${motion.lux.max} lx`
         : "";
-      lines.push(`Rozsvítí se, když ${who} (${names || "zatím žádný"}) ${verb} pohyb${lux}.`);
+      lines.push(`Rozsvítí se, když ${who} (${names}) ${verb} pohyb${lux}.`);
     }
-    if (button.enabled) {
+    for (const button of buttons) {
       const used = PRESSES.filter(([key]) => button.press[key].signal && button.press[key].action !== "none").map(
         ([key, label]) =>
           `${label.toLowerCase()} ${ACTIONS.find(([action]) => action === button.press[key].action)[1].toLowerCase()}`,
       );
-      lines.push(`${this.nameOf("buttons", button.source) ?? "Tlačítko"}: ${used.join(", ") || "žádný stisk není nastavený"}.`);
+      lines.push(`${this.data.buttons.find((item) => item.id === button.source)?.name ?? "Nenalezené tlačítko"}: ${used.join(", ") || "žádný stisk není nastavený"}.`);
     }
-    if (motion.enabled) {
+    if (motion.sensors.length) {
       const clear = !many ? "je senzor" : motion.off_mode === "all" ? "jsou všechny senzory" : "je kterýkoliv senzor";
       lines.push(Number(delay) ? `Zhasne se ${time} poté, co ${clear} bez pohybu.` : `Zhasne se hned, jak ${clear} bez pohybu.`);
       lines.push(
@@ -534,23 +673,23 @@ ${scene.scene ? '<p class="mute" style="margin:10px 0 0">U hotové scény může
   /* Checks */
 
   problems() {
-    const { name, lights, motion, button, scenes, fade, delay } = this.draft;
+    const { name, lights, motion, buttons, scenes, fade, delay } = this.draft;
     const number = (value, min, max) => value !== "" && value >= min && value <= max;
     const { lux } = motion;
     return [
-      !lights.length && [0, "Vyber alespoň jedno světlo."],
-      !motion.enabled && !button.enabled && [1, "Zapni senzory pohybu nebo tlačítko."],
-      motion.enabled && !motion.sensors.length && [1, "Vyber alespoň jeden senzor pohybu."],
-      motion.enabled &&
-        lux.enabled &&
+      !lights.length && [0, "Přidej alespoň jedno světlo."],
+      !motion.sensors.length && !buttons.length && [1, "Přidej alespoň jeden senzor nebo tlačítko."],
+      lux.enabled && !lux.sensor && [1, "Vyber senzor osvětlení."],
+      lux.enabled &&
         !(number(lux.min, 0, Infinity) && number(lux.max, lux.min, Infinity)) && [
           1,
           "U osvětlení musí být hodnota od menší než do.",
         ],
-      button.enabled && !button.source && [1, "Vyber tlačítko."],
-      button.enabled &&
-        button.source &&
-        !PRESSES.some(([key]) => button.press[key].signal) && [1, "Nastav alespoň jeden stisk."],
+      buttons.some(({ press }) => !PRESSES.some(([key]) => press[key].signal)) && [
+        1,
+        "Přiřaď každému tlačítku alespoň jeden stisk.",
+      ],
+      scenes.some(({ scene }) => scene === "") && [2, "Vyber hotovou scénu."],
       !scenes.length && [2, "Přidej alespoň jednu scénu."],
       scenes.some((scene) =>
         [scene.start, scene.end].some(
@@ -560,7 +699,7 @@ ${scene.scene ? '<p class="mute" style="margin:10px 0 0">U hotové scény může
       coverage(scenes, this.data.sunset).overlap && [2, SERVER_ERRORS.overlap],
       !number(fade, 0, 600) && [2, "Přechod může trvat 0 až 600 sekund."],
       !number(delay, 0, 1440) && [3, "Prodleva může být 0 až 1440 minut."],
-      !name.trim() && [3, "Doplň název automatizace."],
+      !name.trim() && [3, "Doplň název automatizace nahoře."],
     ].filter(Boolean);
   }
 
@@ -573,12 +712,17 @@ ${scene.scene ? '<p class="mute" style="margin:10px 0 0">U hotové scény může
   open(draft, step = 0) {
     this.draft = draft;
     this.saved = JSON.stringify(draft);
+    this.openScene = 0;
     this.go(step);
   }
 
   go(step) {
+    // Offer the room as a name once lights are known.
+    if (this.draft && !this.draft.name.trim() && this.draft.lights.length) {
+      const light = this.data.lights.find((item) => item.id === this.draft.lights[0]);
+      this.draft.name = light?.area ?? light?.name ?? "";
+    }
     this.step = step;
-    this.query = "";
     this.render();
     this.scrollTo(0, 0);
   }
@@ -608,6 +752,8 @@ ${scene.scene ? '<p class="mute" style="margin:10px 0 0">U hotové scény může
   }
 
   async onClick(event) {
+    const { picker } = event.target.dataset;
+    if (picker && !this.id(`options-${picker}`).innerHTML) this.showOptions(picker);
     const target = event.target.closest("[data-do]");
     if (!target) return;
     const index = Number(target.dataset.index);
@@ -640,6 +786,24 @@ ${scene.scene ? '<p class="mute" style="margin:10px 0 0">U hotové scény může
         else this.go(this.step + 1);
         break;
       }
+      case "pick":
+        this.choose(target.dataset.name, target.dataset.id);
+        break;
+      case "unpick":
+        this.unpick(target.dataset.name, target.dataset.id);
+        break;
+      case "remove-button":
+        this.draft.buttons.splice(index, 1);
+        this.render();
+        break;
+      case "refresh":
+        await this.load();
+        this.toast("Seznam je načtený znovu.");
+        break;
+      case "open-scene":
+        this.openScene = index;
+        this.render();
+        break;
       case "save":
         await this.save(target);
         break;
@@ -667,11 +831,13 @@ ${scene.scene ? '<p class="mute" style="margin:10px 0 0">U hotové scény může
             "k:2700",
           ),
         );
+        this.openScene = scenes.length - 1;
         this.render();
         break;
       }
       case "remove-scene":
         this.draft.scenes.splice(index, 1);
+        this.openScene = 0;
         this.render();
         break;
     }
@@ -715,10 +881,23 @@ ${scene.scene ? '<p class="mute" style="margin:10px 0 0">U hotové scény může
     await this.load();
   }
 
+  onKey(event) {
+    const name = event.target.dataset?.picker;
+    if (!name) return;
+    const open = this.id(`options-${name}`).innerHTML !== "";
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (step) this.showOptions(name, open ? this.active + step : 0);
+    else if (event.key === "Enter" && open) {
+      const item = this.matches(name)[this.active];
+      if (item) this.choose(name, item.id);
+    } else if (event.key === "Escape" && open) this.hideOptions(name);
+    else return;
+    event.preventDefault();
+  }
+
   onInput({ target }) {
-    if (target.id === "query") {
-      this.query = target.value;
-      this.id("lights").innerHTML = this.lightList();
+    if (target.dataset.picker) {
+      this.showOptions(target.dataset.picker);
       return;
     }
     const { path } = target.dataset;
@@ -734,7 +913,7 @@ ${scene.scene ? '<p class="mute" style="margin:10px 0 0">U hotové scény může
   }
 
   async onChange({ target }) {
-    const { path, list, enable } = target.dataset;
+    const { path, enable } = target.dataset;
     if (enable !== undefined) {
       const automation = this.data.automations[enable];
       try {
@@ -743,17 +922,14 @@ ${scene.scene ? '<p class="mute" style="margin:10px 0 0">U hotové scény může
         this.toast(this.explain(error));
       }
       await this.load();
-    } else if (list) {
-      const chosen = list.split(".").reduce((value, key) => value[key], this.draft);
-      if (target.checked) chosen.push(target.value);
-      else chosen.splice(chosen.indexOf(target.value), 1);
-      if (list !== "lights") this.render();
     } else if (path && target.type === "checkbox") {
       this.assign(path, target.checked);
       this.fillDefaults(path);
       this.render();
     } else if (path && (target.type === "radio" || target.type === "select-one")) {
-      this.assign(path, target.value === "" ? null : target.value);
+      if (path.endsWith(".ready"))
+        this.assign(path.replace(/ready$/, "scene"), target.value === "yes" ? "" : null);
+      else this.assign(path, target.value === "" ? null : target.value);
       this.fillDefaults(path);
       this.render();
     } else if (target.type === "color") this.render();
@@ -761,20 +937,14 @@ ${scene.scene ? '<p class="mute" style="margin:10px 0 0">U hotové scény může
 
   /* Fill in what follows from the option just changed. */
   fillDefaults(path) {
-    const { motion, button } = this.draft;
-    if (path === "motion.lux.enabled" && !motion.lux.sensor) {
+    const { lux } = this.draft.motion;
+    if (path === "motion.lux.enabled" && lux.enabled && !lux.sensor) {
+      // The sensor built into a chosen motion sensor is the likely one.
+      const [first] = this.source("lux").items;
       const devices = this.data.motion
-        .filter((sensor) => motion.sensors.includes(sensor.id))
-        .map((sensor) => sensor.device);
-      const { lux } = this.data;
-      motion.lux.sensor =
-        (lux.find((item) => item.device && devices.includes(item.device)) ?? lux[0])?.id ?? null;
-    }
-    if (path === "button.source") {
-      const signals = this.data.buttons.find((item) => item.id === button.source)?.signals ?? [];
-      const usable = signals.filter(({ name }) => !/release/i.test(name));
-      for (const [key, , pattern] of PRESSES)
-        button.press[key].signal = usable.find(({ name }) => pattern.test(name))?.key ?? null;
+        .filter((item) => this.draft.motion.sensors.includes(item.id))
+        .map((item) => item.device);
+      if (first?.device && devices.includes(first.device)) lux.sensor = first.id;
     }
     const match = path.match(/^(scenes\.\d+\.(?:start|end))\.type$/);
     if (match) {

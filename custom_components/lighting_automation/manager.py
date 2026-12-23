@@ -10,7 +10,18 @@ from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN, STORAGE_VERSION
 from .controller import Controller
+from .schema import migrate
 from .zigbee2mqtt import Zigbee2Mqtt
+
+
+class AutomationStore(Store[dict[str, Any]]):
+    """Storage that understands older versions."""
+
+    async def _async_migrate_func(
+        self, old_major_version: int, old_minor_version: int, old_data: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Convert stored automations."""
+        return {"automations": [migrate(config) for config in old_data["automations"]]}
 
 
 class Manager:
@@ -22,7 +33,7 @@ class Manager:
         self.automations: list[dict[str, Any]] = []
         self.controllers: dict[str, Controller] = {}
         self.zigbee = Zigbee2Mqtt(hass, self._async_prepare_all)
-        self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, DOMAIN)
+        self._store = AutomationStore(hass, STORAGE_VERSION, DOMAIN)
         self._started = False
         self._unsub_started: Any = None
 

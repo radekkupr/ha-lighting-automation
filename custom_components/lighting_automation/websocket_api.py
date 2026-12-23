@@ -56,6 +56,16 @@ def _entity(hass: HomeAssistant, state: State) -> dict[str, Any]:
     }
 
 
+def _button_area(hass: HomeAssistant, button_id: str) -> str | None:
+    if not button_id.startswith("device:"):
+        state = hass.states.get(button_id)
+        return _entity(hass, state)["area"] if state else None
+    device = dr.async_get(hass).async_get(button_id.removeprefix("device:"))
+    area_id = device.area_id if device else None
+    area = ar.async_get(hass).async_get_area(area_id) if area_id else None
+    return area.name if area else None
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/get"})
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -98,7 +108,10 @@ async def ws_get(
             "motion": entities("binary_sensor", MOTION_CLASSES),
             "lux": entities("sensor", {"illuminance"}),
             "scenes": entities("scene"),
-            "buttons": await async_list_buttons(hass),
+            "buttons": [
+                {**button, "area": _button_area(hass, button["id"])}
+                for button in await async_list_buttons(hass)
+            ],
         },
     )
 

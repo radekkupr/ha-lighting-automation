@@ -5,7 +5,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.lighting_automation.const import DOMAIN
 
-from .common import automation, scene
+from .common import automation, button, scene
 
 
 @pytest.fixture
@@ -47,8 +47,6 @@ async def test_save_get_delete(hass, client) -> None:
         {"lights": []},
         {"scenes": []},
         {"motion__sensors": []},
-        {"motion__enabled": False},
-        {"button__enabled": True},
         {"lights": ["switch.a"]},
         {"scenes": [scene("a", "07:00", "12:00"), scene("b", "11:00", "13:00")]},
         {"scenes": [scene("a", "07:00", "12:00", "red")]},
@@ -68,6 +66,28 @@ async def test_rejected(client, changes) -> None:
     assert not response["success"]
 
 
+async def test_migration(hass, hass_storage, hass_ws_client) -> None:
+    """Automations made with version 0.1 keep working."""
+    old = automation()
+    del old["buttons"], old["button_look"]
+    press = button()["press"]
+    old["motion"]["enabled"] = True
+    old["button"] = {
+        "enabled": True,
+        "source": "event.button",
+        "press": press,
+        "brightness": 70,
+        "color": "k:2700",
+    }
+    hass_storage[DOMAIN] = {"version": 1, "key": DOMAIN, "data": {"automations": [old]}}
+    entry = MockConfigEntry(domain=DOMAIN)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    result = (await ask(await hass_ws_client(hass), "get"))["result"]
+    assert result["automations"] == [automation(buttons=[button()])]
+
+
 async def test_admin_only(hass, client, hass_admin_user) -> None:
     """Other users cannot read or change automations."""
     hass_admin_user.groups = []
@@ -76,7 +96,7 @@ async def test_admin_only(hass, client, hass_admin_user) -> None:
 
 async def test_panel_is_served(hass, client, hass_client) -> None:
     """The sidebar entry points to an existing script."""
-    panel = hass.data["frontend_panels"]["lighting-automation"]
+    panel = hass.data["frontend_panels"]["automatizace"]
     url = panel.config["_panel_custom"]["module_url"]
     response = await (await hass_client()).get(url)
     assert response.status == 200

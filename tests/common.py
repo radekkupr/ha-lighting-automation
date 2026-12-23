@@ -31,23 +31,13 @@ BASE: dict[str, Any] = {
     "enabled": True,
     "lights": ["light.a", "light.b"],
     "motion": {
-        "enabled": True,
         "sensors": ["binary_sensor.m1", "binary_sensor.m2"],
         "on_mode": "any",
         "off_mode": "all",
         "lux": {"enabled": False, "sensor": None, "min": 0, "max": 50},
     },
-    "button": {
-        "enabled": False,
-        "source": None,
-        "press": {
-            "single": {"signal": "single", "action": "toggle"},
-            "double": {"signal": "double", "action": "next"},
-            "long": {"signal": "long", "action": "off"},
-        },
-        "brightness": 70,
-        "color": "k:2700",
-    },
+    "buttons": [],
+    "button_look": {"brightness": 70, "color": "k:2700"},
     "scenes": [
         scene("Day", "07:00", "22:00"),
         scene("Night", "22:00", "06:00", "#ff7a1a", brightness=15),
@@ -68,3 +58,15 @@ def automation(**changes: Any) -> dict[str, Any]:
             target = target[parent]
         target[key] = value
     return config
+
+
+def button(source: str = "event.button", **signals: Any) -> dict[str, Any]:
+    """Build a button; its signals are named after the presses by default."""
+    actions = {"single": "toggle", "double": "next", "long": "off"}
+    return {
+        "source": source,
+        "press": {
+            press: {"signal": signals.get(press, press), "action": action}
+            for press, action in actions.items()
+        },
+    }

@@ -1,9 +1,9 @@
-# Lighting Automation
+# Automatizace
 
-Panel v levém menu Home Assistantu, ve kterém si naklikáš automatizaci světel ve čtyřech krocích.
+Panel v levém menu Home Assistantu, ve kterém si naklikáš automatizaci ve čtyřech krocích. Tato verze ovládá světla, další zařízení přibudou.
 
-1. **Světla.** Jedno nebo více, všechna se chovají stejně.
-2. **Spouštěč.** Senzory pohybu, tlačítko, nebo obojí. U více senzorů zvolíš, zda stačí kterýkoliv, nebo musí hlásit pohyb všechny, a to zvlášť pro rozsvícení a zhasnutí. Rozsvícení pohybem můžeš omezit na rozsah osvětlení v luxech.
+1. **Světla.** Najdeš je podle názvu nebo místnosti a kliknutím přidáš do seznamu. Všechna se chovají stejně.
+2. **Spouštěč.** Stejným hledáním přidáš senzory pohybu, tlačítka, nebo obojí. U více senzorů zvolíš, zda stačí kterýkoliv, nebo musí hlásit pohyb všechny, a to zvlášť pro rozsvícení a zhasnutí. Rozsvícení pohybem můžeš omezit na rozsah osvětlení v luxech.
 3. **Scény.** Pro každou denní dobu jas a barva, nebo hotová scéna z Home Assistantu. Čas je pevný, nebo podle západu slunce s posunem.
 4. **Zhasnutí.** Prodleva bez pohybu a volba, zda zhasínat i ručně rozsvícené světlo.
 
@@ -16,15 +16,17 @@ Potřebuješ Home Assistant 2026.10 nebo novější.
 1. Otevři **Nastavení → Marketplace → Add from link**.
 2. Vlož `https://github.com/radekkupr/ha-lighting-automation` a nainstaluj.
 3. Restartuj Home Assistant.
-4. V **Nastavení → Zařízení a služby → Přidat integraci** vyber **Lighting Automation**.
+4. V **Nastavení → Zařízení a služby → Přidat integraci** vyber **Automatizace**.
 
 **Ručně**
 
 Zkopíruj složku `custom_components/lighting_automation` do `config/custom_components/`, restartuj Home Assistant a pokračuj bodem 4.
 
-V levém menu se objeví položka **Světla**. Vidí ji jen správci.
+V levém menu se objeví položka **Automatizace**. Vidí ji jen správci.
 
 Než novou automatizaci zapneš, vypni původní automatizace, které ovládají stejná světla.
+
+**Aktualizace z verze 0.1:** uložené automatizace zůstanou, jen se převedou na nový formát. Zpět na 0.1 je pak už nejde načíst, takže si před aktualizací udělej zálohu.
 
 ## Jak se chová
 
@@ -46,7 +48,7 @@ Integrace řídí světla sama a v seznamu automatizací Home Assistantu nic nev
 
 ## Tlačítka
 
-Nabízejí se zařízení, která mají v Home Assistantu spouštěče stisku (Zigbee2MQTT, ZHA a další), a entity typu událost. Zigbee2MQTT oznámí stisk Home Assistantu až po prvním použití, takže každý stisk nejdřív jednou vyzkoušej.
+Nabízejí se zařízení, která mají v Home Assistantu spouštěče stisku (Zigbee2MQTT, ZHA a další), a entity typu událost. Zigbee2MQTT oznámí stisk Home Assistantu až po prvním použití, takže každý stisk nejdřív jednou vyzkoušej. Ovladač s více klávesami můžeš přidat vícekrát a každému přidání přiřadit jiné stisky.
 
 ## Vývoj
 

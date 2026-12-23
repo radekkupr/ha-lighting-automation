@@ -18,7 +18,7 @@ from pytest_homeassistant_custom_component.common import (
 from custom_components.lighting_automation import controller as controller_module
 from custom_components.lighting_automation.const import DOMAIN
 
-from .common import automation, scene
+from .common import automation, button, scene
 
 M1, M2 = "binary_sensor.m1", "binary_sensor.m2"
 COLOR = {
@@ -98,7 +98,7 @@ async def world(hass: HomeAssistant, freezer, monkeypatch) -> World:
 
 def with_button(**changes):
     """Return an automation with the event entity as its button."""
-    return automation(button__enabled=True, button__source="event.button", **changes)
+    return automation(buttons=[button()], **changes)
 
 
 async def test_any_sensor_on_all_off(world: World) -> None:
@@ -286,6 +286,16 @@ async def test_button(world: World) -> None:
     assert not world.lit()
 
 
+async def test_two_buttons(world: World) -> None:
+    """Several buttons can drive one automation."""
+    world.hass.states.async_set("event.other", "2026-01-01T00:00:00", {})
+    await world.start(automation(buttons=[button(), button("event.other")]))
+    await world.press("single")
+    assert world.lit()
+    await world.set("event.other", "2026-12-22T12:00:00", event_type="long")
+    assert not world.lit()
+
+
 async def test_button_outside_scenes(world: World) -> None:
     """The button has its own colour for the time without a scene."""
     await world.start(
@@ -357,11 +367,11 @@ async def test_zigbee2mqtt(world: World, mqtt_mock) -> None:
     remote = next(b for b in await async_list_buttons(hass) if b["name"] == "Remote")
     assert [signal["name"] for signal in remote["signals"]] == ["single"]
 
-    config = with_button(lights=["light.a"])
-    config["button"]["source"] = remote["id"]
-    config["button"]["press"]["single"]["signal"] = remote["signals"][0]["key"]
-    config["button"]["press"]["double"]["signal"] = None
-    config["button"]["press"]["long"]["signal"] = None
+    key = remote["signals"][0]["key"]
+    config = automation(
+        lights=["light.a"],
+        buttons=[button(remote["id"], single=key, double=None, long=None)],
+    )
     await world.start(config)
     assert world.manager.controllers[config["id"]].error is None
     mqtt_mock.async_publish.reset_mock()
