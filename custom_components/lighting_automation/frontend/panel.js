@@ -76,7 +76,12 @@ const newAutomation = () => ({
   delay: 2,
   off_manual: true,
 });
+const MAX_SCENES = 24;
+const wholeDay = () => newScene("Celý den", at("00:00"), at("00:00"), 100, "k:4000");
 const firstScene = () => newScene("Den", at("07:00"), sunset(0), 100, "k:4000");
+/* The scene a new automation begins with, not changed yet. */
+const untouched = ({ id, scenes }) =>
+  !id && [firstScene(), wholeDay()].some((scene) => JSON.stringify(scenes) === JSON.stringify([scene]));
 const newButton = (source, second) => ({
   source,
   press: {
@@ -132,7 +137,7 @@ const STYLE = `
 --bg:var(--primary-background-color,#fafafa);--card:var(--card-background-color,#fff);--ink:var(--primary-text-color,#1c1c1c);
 --mute:var(--secondary-text-color,#5d5d5d);--line:var(--divider-color,#dcdad6);--acc:var(--primary-color,#0277bd);
 --on:var(--text-primary-color,#fff);--soft:color-mix(in srgb,var(--acc) 14%,var(--card));--bad:var(--error-color,#b3261e);
-background:var(--bg);color:var(--ink);font:16px/1.5 var(--ha-font-family-body,Roboto,system-ui,sans-serif)}
+background:var(--bg);color:var(--ink);font:14px/1.5 var(--ha-font-family-body,Roboto,system-ui,sans-serif)}
 *{box-sizing:border-box;min-width:0}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer;min-height:44px;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 16px}
@@ -142,16 +147,16 @@ button:disabled{opacity:.6;cursor:default}
 .primary{background:var(--acc);color:var(--on);border-color:var(--acc);font-weight:500}
 .app{display:grid;grid-template-columns:256px minmax(0,1fr);min-height:100%}
 nav{background:var(--card);border-right:1px solid var(--line);padding:18px 12px;display:flex;flex-direction:column;gap:6px}
-nav b{font-size:20px;padding:0 10px 10px}
+nav b{font-size:16px;padding:0 10px 10px}
 nav button{text-align:left;border-color:transparent;background:none;width:100%}
-nav small,label small{display:block;color:var(--mute);font-size:13px}
+nav small,label small{display:block;color:var(--mute);font-size:12px}
 nav .current{background:var(--soft);border-color:var(--acc)}
 nav .add{border-color:var(--line);text-align:center;margin-top:8px}
 nav .menu{display:none}
 svg{width:24px;height:24px;fill:currentColor;display:block}
 main{padding:28px clamp(16px,3.5cqw,48px) 0;max-width:1060px;width:100%;display:flex;flex-direction:column}
-h1{font-size:32px;line-height:1.1;margin:0 0 6px}
-h2{font-size:20px;line-height:1.25;margin:28px 0 10px}
+h1{font-size:24px;line-height:1.1;margin:0 0 6px}
+h2{font-size:16px;line-height:1.25;margin:28px 0 10px}
 p{margin:0 0 14px;max-width:66ch}
 .mute{color:var(--mute)}
 .warn{color:var(--bad);font-weight:500}
@@ -162,9 +167,9 @@ p{margin:0 0 14px;max-width:66ch}
 .card h2{margin:22px 0 10px}.card .top h2{margin:0}
 .day{position:relative;height:108px;background:#171a2b;border-radius:10px;margin:14px 0 4px;overflow:hidden}
 .day i{position:absolute;bottom:0;border-radius:5px 5px 0 0}
-.day u{position:absolute;top:0;bottom:0;border-left:2px dashed #ffb27a;color:#ffd3b0;font-size:13px;text-decoration:none;padding:4px 6px;white-space:nowrap}
+.day u{position:absolute;top:0;bottom:0;border-left:2px dashed #ffb27a;color:#ffd3b0;font-size:12px;text-decoration:none;padding:4px 6px;white-space:nowrap}
 .day u.late{transform:translateX(-100%);border-left:0;border-right:2px dashed #ffb27a}
-.hours{display:flex;justify-content:space-between;font-size:13px;color:var(--mute)}
+.hours{display:flex;justify-content:space-between;font-size:12px;color:var(--mute)}
 .steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:18px 0 6px}
 .steps button{text-align:left;background:none;border-width:0 0 4px;border-radius:0;padding:6px 2px;color:var(--mute)}
 .steps .current{border-color:var(--acc);color:var(--ink);font-weight:500}.steps .done{border-color:var(--acc)}
@@ -173,26 +178,26 @@ p{margin:0 0 14px;max-width:66ch}
 .options{position:absolute;z-index:5;left:0;right:0;top:calc(100% + 4px);max-height:min(340px,50dvh);overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #0003;padding:4px}
 .options:empty{display:none}
 .options div{display:flex;gap:4px 12px;justify-content:space-between;align-items:center;min-height:44px;padding:6px 12px;border-radius:8px;cursor:pointer;overflow-wrap:anywhere}
-.options div small{color:var(--mute);font-size:13px;text-align:right;flex:none;max-width:50%}
+.options div small{color:var(--mute);font-size:12px;text-align:right;flex:none;max-width:50%}
 .options div:hover,.options .active{background:var(--soft)}
 .options p{margin:0;padding:10px 12px;color:var(--mute)}
 .chosen{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:8px}
 .chosen li{margin:0;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:4px 4px 4px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between;min-height:52px}
 .chosen li>span{overflow-wrap:anywhere}
-.chosen small{display:block;color:var(--mute);font-size:13px}
+.chosen small{display:block;color:var(--mute);font-size:12px}
 .chosen li button,.icon{border-color:transparent;background:none;width:44px;padding:0;font-size:22px;line-height:1;flex:none}
 .empty{border:1px dashed var(--line);border-radius:10px;padding:14px;margin:10px 0 0;color:var(--mute);max-width:none}
 .scene{display:flex;gap:14px;align-items:center;width:100%;text-align:left}
 .scene i{width:32px;height:32px;border-radius:50%;border:1px solid #8a8a8a;flex:none}
-.scene span{flex:1}.scene small{display:block;color:var(--mute);font-size:13px}
+.scene span{flex:1}.scene small{display:block;color:var(--mute);font-size:12px}
 summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--acc)}
 .choice{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
 .choice label{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-height:56px;cursor:pointer}
 .choice label:has(input:checked){border-color:var(--acc);background:var(--soft)}
 input[type=checkbox],input[type=radio]{width:20px;height:20px;accent-color:var(--acc);flex:none;margin:0}
-.field{display:block;font-size:14px;color:var(--mute)}
+.field{display:block;font-size:12px;color:var(--mute)}
 .field input,.field select{display:block;margin-top:4px;width:100%;color:var(--ink)}
-input[type=text],input[type=number],input[type=time],input[type=search],select{min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:8px 12px;font-size:16px}
+input[type=text],input[type=number],input[type=time],input[type=search],select{min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:8px 12px;font-size:14px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;align-items:end}
 .look{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px;align-items:end;margin-top:14px}
 .times{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:12px 24px;margin:12px 0}
@@ -214,7 +219,9 @@ ul{padding-left:20px;margin:8px 0}li{margin-bottom:6px}
 .app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
 nav{flex-direction:row;overflow-x:auto;padding:10px 16px;border:0;border-bottom:1px solid var(--line)}
 nav b{display:none}nav button{flex:none;width:auto;white-space:nowrap}nav .add{margin:0}nav .menu.narrow{display:block}
-.steps button{font-size:14px}main{padding-top:20px}h1{font-size:28px}}
+.steps button{font-size:12px}main{padding-top:20px}h1{font-size:22px}}
+/* Below 16 px an iPhone zooms the page when a field gets focus. */
+@supports(-webkit-touch-callout:none){input[type=text],input[type=number],input[type=time],input[type=search],select{font-size:16px!important}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}`;
 
 class AutomationPanel extends HTMLElement {
@@ -227,6 +234,7 @@ class AutomationPanel extends HTMLElement {
     this.step = 0;
     this.active = 0;
     this.openScene = 0;
+    this.copying = false;
     this.failure = "";
     this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="app"><nav aria-label="Automatizace"></nav><main></main></div><div id="toast" role="status"></div>`;
     this.shadowRoot.addEventListener("click", (event) => this.onClick(event));
@@ -336,7 +344,7 @@ ${this.dayChart(automation)}${this.summary(automation)}</section>`,
   editor() {
     const last = this.step === STEPS.length - 1;
     const body = [this.stepDevices, this.stepTrigger, this.stepScenes, this.stepOff];
-    return `<label class="field">Název automatizace<input type="text" id="name" data-path="name" maxlength="100" placeholder="Například Předsíň" value="${esc(this.draft.name)}" style="font-size:22px;font-weight:700;max-width:480px"></label>
+    return `<label class="field">Název automatizace<input type="text" id="name" data-path="name" maxlength="100" placeholder="Například Předsíň" value="${esc(this.draft.name)}" style="font-size:17px;font-weight:700;max-width:480px"></label>
 <div class="steps">${STEPS.map((name, index) => `<button data-do="step" data-index="${index}" class="${index === this.step ? "current" : index < this.step ? "done" : ""}" ${index === this.step ? 'aria-current="step"' : ""}>${index + 1}. ${index === 2 && plainOnly(this.draft) ? "Časy" : name}</button>`).join("")}</div>
 <div>${body[this.step].call(this)}</div><p class="warn" id="error" role="alert"></p>
 <div class="footer">${this.step ? `<button data-do="step" data-index="${this.step - 1}">Zpět</button>` : '<button data-do="overview">Zrušit</button>'}
@@ -416,10 +424,33 @@ ${known?.signals.length ? "" : '<p class="warn">Tlačítko zatím nehlásí žá
       return '<h2>Kdy má tlačítko fungovat?</h2><p>Funguje kdykoliv, tady není co nastavovat. Časy se nastavují jen pro senzory pohybu.</p>';
     if (plainOnly(this.draft))
       return `<h2>Kdy má pohyb zapínat?</h2><div id="day">${this.dayWithNotes()}</div><div style="margin-top:16px">${scenes.join("")}</div>
-<button data-do="add-scene">Přidat čas</button>`;
+${this.sceneActions("Přidat čas", "Zkopírovat časy z jiné automatizace")}`;
     const mixed = !this.draft.devices.every(isLight);
     return `<h2>Jak má světlo svítit během dne?</h2>${mixed ? '<p class="mute">Jas a barva platí jen pro světla. Zásuvky a vypínače se ve stejnou dobu jen zapnou.</p>' : ""}<div id="day">${this.dayWithNotes()}</div><div style="margin-top:16px">${scenes.join("")}</div>
-<button data-do="add-scene">Přidat scénu</button><div style="max-width:300px;margin:20px 0">${this.number("fade", this.draft.fade, "Plynulý přechod mezi scénami (s)", 'min="0" max="600"')}</div>`;
+${this.sceneActions("Přidat scénu", "Zkopírovat scény z jiné automatizace")}<div style="max-width:300px;margin:20px 0">${this.number("fade", this.draft.fade, "Plynulý přechod mezi scénami (s)", 'min="0" max="600"')}</div>`;
+  }
+
+  sceneActions(add, copyLabel) {
+    const others = this.data.automations.some(({ id }) => id !== this.draft.id);
+    return `<div class="row"><button data-do="add-scene">${add}</button>${others ? `<button data-do="copy-scenes" aria-expanded="${this.copying}">${copyLabel}</button>` : ""}</div>
+${others && this.copying ? `<div style="margin-top:12px">${this.picker("copy", "Hledat automatizaci")}</div>` : ""}`;
+  }
+
+  /* Add independent copies; only the untouched first scene is replaced. */
+  copyScenes({ name, scenes }) {
+    const { draft } = this;
+    const before = draft.scenes;
+    draft.scenes = [...(untouched(draft) ? [] : before), ...copy(scenes)];
+    this.settle(draft);
+    this.copying = false;
+    this.openScene = -1;
+    const clash = coverage(draft.scenes, this.data.sunset).overlap;
+    this.toast(`Zkopírováno z automatizace ${name}.${clash ? " Odeber scény, které se překrývají." : ""}`, () => {
+      if (this.draft !== draft) return;
+      draft.scenes = before;
+      this.openScene = 0;
+      this.render();
+    });
   }
 
   sceneRow(scene, index) {
@@ -487,6 +518,13 @@ ${
         },
       };
     }
+    if (name === "copy")
+      return {
+        items: this.data.automations
+          .filter(({ id }) => id !== this.draft.id)
+          .map((item) => ({ ...item, area: item.scenes.map((scene) => scene.name).join(", ") })),
+        add: (item) => this.copyScenes(item),
+      };
     if (name === "lux") {
       const owners = this.data.motion
         .filter((item) => motion.sensors.includes(item.id))
@@ -722,6 +760,7 @@ ${
       ],
       scenes.some(({ scene }) => scene === "") && [2, "Vyber hotovou scénu."],
       !scenes.length && [2, plainOnly(this.draft) ? "Přidej alespoň jeden čas." : "Přidej alespoň jednu scénu."],
+      scenes.length > MAX_SCENES && [2, `Automatizace může mít nejvýš ${MAX_SCENES} scén.`],
       scenes.some((scene) =>
         [scene.start, scene.end].some(
           (point) => point.type === "sunset" && !number(point.offset, -300, 300),
@@ -750,6 +789,7 @@ ${
   go(step) {
     if (this.draft) this.settle(this.draft);
     this.step = step;
+    this.copying = false;
     this.render();
     this.scrollTo(0, 0);
   }
@@ -761,8 +801,7 @@ ${
       draft.name = device?.area ?? device?.name ?? "";
     }
     if (!plainOnly(draft)) return;
-    if (JSON.stringify(draft.scenes) === JSON.stringify([firstScene()]) && !draft.id)
-      draft.scenes = [newScene("Celý den", at("00:00"), at("00:00"), 100, "k:4000")];
+    if (untouched(draft)) draft.scenes = [wholeDay()];
     // Without lights these are not shown, so they must not act either.
     for (const scene of draft.scenes) scene.scene = null;
     for (const { press } of draft.buttons)
@@ -881,6 +920,11 @@ ${
         this.render();
         break;
       }
+      case "copy-scenes":
+        this.copying = !this.copying;
+        this.render();
+        if (this.copying) this.byId("find-copy").focus();
+        break;
       case "remove-scene":
         this.draft.scenes.splice(index, 1);
         this.openScene = 0;

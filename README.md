@@ -4,7 +4,7 @@ Panel v levém menu Home Assistantu, ve kterém si naklikáš automatizaci ve č
 
 1. **Zařízení.** Světla, zásuvky a vypínače najdeš podle názvu nebo místnosti a kliknutím přidáš do seznamu. Všechno se zapne a vypne společně.
 2. **Spouštěč.** Stejným hledáním přidáš senzory pohybu, tlačítka, nebo obojí. U více senzorů zvolíš, zda stačí kterýkoliv, nebo musí hlásit pohyb všechny, a to zvlášť pro zapnutí a vypnutí. Zapnutí pohybem můžeš omezit na rozsah osvětlení v luxech.
-3. **Scény.** Pro každou denní dobu jas a barva, nebo hotová scéna z Home Assistantu. Čas je pevný, nebo podle západu slunce s posunem. U samotných zásuvek se nastavují jen časy, kdy má pohyb zapínat.
+3. **Scény.** Pro každou denní dobu jas a barva, nebo hotová scéna z Home Assistantu. Scény jde zkopírovat z jiné automatizace, kopie jsou samostatné. Čas je pevný, nebo podle západu slunce s posunem. U samotných zásuvek se nastavují jen časy, kdy má pohyb zapínat.
 4. **Vypnutí.** Prodleva bez pohybu a volba, zda vypínat i to, co zapneš ručně.
 
 ## Instalace
