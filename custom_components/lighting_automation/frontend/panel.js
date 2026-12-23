@@ -391,6 +391,10 @@ ${this.data.errors[automation.id] ? '<p class="warn">Tlačítko se nepodařilo p
         ],
       ];
     });
+    for (const device of devices) {
+      const state = this._hass.states[device];
+      if (!state || state.state === "unavailable") lines.push(["warn", `Zařízení ${this.nameOf("devices", device)} není dostupné.`]);
+    }
     const { last, since } = status;
     if (!last) lines.push(["mute", `Spuštěno ${timeText(since)}, od té doby ${motion.sensors.length ? "žádný nový pohyb" : "žádný stisk"}.`]);
     else {
