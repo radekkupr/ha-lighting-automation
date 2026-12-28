@@ -36,7 +36,8 @@ Než novou automatizaci zapneš, vypni původní automatizace, které ovládají
 - Když začne jiná denní doba a světlo svítí, plynule přejde na novou scénu.
 - Po ručním zhasnutí rozsvítí hned další pohyb. U senzorů ze Zigbee2MQTT stačí, když pohyb zopakují. Ostatní musí mezitím ohlásit klid.
 - V přehledu je u každé automatizace vidět, co udělala naposledy, nebo proč nic nezapnula. Upozorní i na senzor, který hlásí pohyb bez přestávky déle než půl hodiny.
-- Automatizace v přehledu seřadíš přetažením za úchyt vlevo od názvu, na klávesnici šipkami nahoru a dolů. Stejné pořadí má i levé menu.
+- Automatizace v přehledu seřadíš přetažením za úchyt u názvu, na kartě i v levém menu, na klávesnici šipkami nahoru a dolů.
+- Na mobilu je každá automatizace jeden řádek s vypínačem. Klepnutím se rozbalí podrobnosti a tlačítka.
 - Když automatizaci uložíš nebo zapneš během pohybu, zareaguje hned.
 - Osvětlení se kontroluje jen ve chvíli, kdy senzor ohlásí pohyb. Pokud senzor osvětlení nehlásí hodnotu, světlo se rozsvítí.
 - Zásuvky se chovají stejně jako světla, jen nemají jas a barvu. Tlačítko je zapne kdykoliv, i mimo nastavené časy.
