@@ -43,6 +43,22 @@ async def test_save_get_delete(hass, client) -> None:
     assert result["automations"] == [saved, other]
 
 
+async def test_reorder(hass, client, hass_storage) -> None:
+    """The order is stored and an automation it leaves out is not lost."""
+    config = automation()
+    del config["id"]
+    a, b, c = [
+        (await ask(client, "save", automation=config))["result"]["id"] for _ in "abc"
+    ]
+    running = dict(hass.data[DOMAIN].controllers)
+    assert (await ask(client, "reorder", order=[c, "gone", a]))["success"]
+    result = (await ask(client, "get"))["result"]
+    assert [item["id"] for item in result["automations"]] == [c, a, b]
+    stored = hass_storage[DOMAIN]["data"]["automations"]
+    assert [item["id"] for item in stored] == [c, a, b]
+    assert hass.data[DOMAIN].controllers == running
+
+
 @pytest.mark.parametrize(
     "changes",
     [
