@@ -97,6 +97,12 @@ class Manager:
         await self._async_save()
         await self._async_restart(config, saved=True)
 
+    async def async_reorder(self, order: list[str]) -> None:
+        """Sort the automations; any that the order leaves out go last."""
+        rank = {automation_id: place for place, automation_id in enumerate(order)}
+        self.automations.sort(key=lambda config: rank.get(config["id"], len(order)))
+        await self._async_save()
+
     async def async_delete(self, automation_id: str) -> None:
         """Remove an automation."""
         self.automations = [

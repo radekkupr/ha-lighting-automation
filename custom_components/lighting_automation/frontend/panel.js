@@ -170,6 +170,19 @@ p{margin:0 0 14px;max-width:66ch}
 .day u{position:absolute;top:0;bottom:0;border-left:2px dashed #ffb27a;color:#ffd3b0;font-size:12px;text-decoration:none;padding:4px 6px;white-space:nowrap}
 .day u.late{transform:translateX(-100%);border-left:0;border-right:2px dashed #ffb27a}
 .hours{display:flex;justify-content:space-between;font-size:12px;color:var(--mute)}
+.list{margin-top:18px;font-size:12px}
+.list .card{padding:12px 14px;margin-bottom:12px}
+.list h2{font-size:14px}.list p{margin:6px 0 0}.list ul{margin:6px 0 0}.list li{margin-bottom:2px}
+.list .top{flex-wrap:nowrap;align-items:center}.list .top>.row{justify-content:flex-end;gap:6px}
+.list .name{display:flex;gap:4px;align-items:center;flex:1;overflow-wrap:anywhere}
+.list button{min-height:36px;padding:4px 12px}
+.list .day{height:64px;margin:10px 0 4px}.list .day u,.list .hours{font-size:11px}
+.list .grip{flex:none;width:36px;padding:0;margin-left:-8px;border-color:transparent;background:none;color:var(--mute);cursor:grab;touch-action:none;display:grid;place-items:center}
+.list .grip svg{width:20px;height:20px}
+.sorting{user-select:none;-webkit-user-select:none}
+.sorting .more{display:none}
+.sorting .dragged{position:relative;z-index:3;opacity:1;border-color:var(--acc);box-shadow:0 8px 24px #0003}
+.sorting .dragged .grip{cursor:grabbing}
 .steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:18px 0 6px}
 .steps button{text-align:left;background:none;border-width:0 0 4px;border-radius:0;padding:6px 2px;color:var(--mute)}
 .steps .current{border-color:var(--acc);color:var(--ink);font-weight:500}.steps .done{border-color:var(--acc)}
@@ -220,6 +233,8 @@ ul{padding-left:20px;margin:8px 0}li{margin-bottom:6px}
 nav{flex-direction:row;overflow-x:auto;padding:10px 16px;border:0;border-bottom:1px solid var(--line)}
 nav b{display:none}nav button{flex:none;width:auto;white-space:nowrap}nav .add{margin:0}nav .menu.narrow{display:block}
 .steps button{font-size:12px}main{padding-top:20px}h1{font-size:22px}}
+@container (max-width:560px){.list .top{flex-wrap:wrap}.list .top>.row{width:100%}.sorting .top>.row{display:none}}
+@media(pointer:coarse){.list button{min-height:44px}.list .grip{width:44px}}
 /* Below 16 px an iPhone zooms the page when a field gets focus. */
 @supports(-webkit-touch-callout:none){input[type=text],input[type=number],input[type=time],input[type=search],select{font-size:16px!important}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}`;
@@ -256,6 +271,7 @@ class AutomationPanel extends HTMLElement {
     this.shadowRoot.addEventListener("focusout", ({ target }) => {
       if (target.dataset.picker) this.hideOptions(target.dataset.picker);
     });
+    this.shadowRoot.addEventListener("pointerdown", (event) => this.grab(event));
     // Keep the search field focused while an option is clicked.
     this.shadowRoot.addEventListener("mousedown", (event) => {
       if (event.target.closest(".options")) event.preventDefault();
@@ -362,16 +378,109 @@ class AutomationPanel extends HTMLElement {
   }
 
   overview() {
-    const cards = this.data.automations.map(
-      (automation, index) => `<section class="card ${automation.enabled ? "" : "off"}">
-<div class="top"><div><h2>${esc(automation.name)}</h2><span class="mute">${esc(automation.devices.map((id) => this.nameOf("devices", id)).join(", "))}</span></div>
+    const { automations } = this.data;
+    const grip = (name, index) =>
+      `<button class="grip" id="grip-${index}" data-grip="${index}" title="Přetáhni na nové místo" aria-label="Přesunout ${esc(name)}, šipkou nahoru nebo dolů"><svg viewBox="0 0 24 24"><path d="M8 5h3v3H8zm5 0h3v3h-3zM8 10.5h3v3H8zm5 0h3v3h-3zM8 16h3v3H8zm5 0h3v3h-3z"/></svg></button>`;
+    const cards = automations.map(
+      (automation, index) => `<section class="card ${automation.enabled ? "" : "off"}" data-id="${esc(automation.id)}">
+<div class="top"><div class="name">${automations.length > 1 ? grip(automation.name, index) : ""}<div><h2>${esc(automation.name)}</h2><span class="mute">${esc(automation.devices.map((id) => this.nameOf("devices", id)).join(", "))}</span></div></div>
 <div class="row"><label class="switch"><input type="checkbox" id="enabled-${index}" data-enable="${index}" ${automation.enabled ? "checked" : ""} aria-label="${esc(automation.name)} zapnuto"></label>
 <button data-do="edit" data-index="${index}">Upravit</button><button data-do="duplicate" data-index="${index}">Duplikovat</button><button data-do="delete" data-index="${index}">Smazat</button></div></div>
-${this.data.errors[automation.id] ? '<p class="warn">Tlačítko se nepodařilo připojit. Odeber ho v kroku Spouštěč a přidej znovu.</p>' : ""}
-<div id="status-${index}">${this.statusLines(automation)}</div>${this.dayChart(automation)}${this.summary(automation)}</section>`,
+<div class="more">${this.data.errors[automation.id] ? '<p class="warn">Tlačítko se nepodařilo připojit. Odeber ho v kroku Spouštěč a přidej znovu.</p>' : ""}
+<div id="status-${index}">${this.statusLines(automation)}</div>${this.dayChart(automation)}${this.summary(automation)}</div></section>`,
     );
     return `<div class="top"><h1>Automatizace</h1><button class="primary" data-do="add">Přidat automatizaci</button></div>
-<div style="margin-top:18px">${cards.join("") || "<p>Zatím tu nic není. Začni tlačítkem Přidat automatizaci.</p>"}</div>`;
+<div class="list">${cards.join("") || "<p>Zatím tu nic není. Začni tlačítkem Přidat automatizaci.</p>"}</div>`;
+  }
+
+  /* Order of the automations */
+
+  /* Drag a card by its grip. The cards shrink to their headers meanwhile. */
+  grab(event) {
+    const grip = event.target.closest?.("[data-grip]");
+    if (!grip || event.button || this.dragging) return;
+    const card = grip.closest("section");
+    const list = card.parentElement;
+    const offset = event.clientY - card.getBoundingClientRect().top;
+    const startY = event.clientY;
+    let pointer = startY;
+    let moving = false;
+    let frame = 0;
+    this.dragging = true;
+    grip.setPointerCapture(event.pointerId);
+
+    const place = () => {
+      const middle = (element) => {
+        const { top, height } = element.getBoundingClientRect();
+        return top + height / 2;
+      };
+      // The neighbours move, because moving the card would end the capture.
+      let other;
+      while ((other = card.nextElementSibling) && pointer > middle(other)) list.insertBefore(other, card);
+      while ((other = card.previousElementSibling) && pointer < middle(other)) card.after(other);
+      card.style.transform = "";
+      card.style.transform = `translateY(${pointer - offset - card.getBoundingClientRect().top}px)`;
+    };
+    const follow = () => {
+      const { top, bottom } = this.getBoundingClientRect();
+      const speed = pointer < top + 60 ? -10 : pointer > bottom - 60 ? 10 : 0;
+      if (speed) this.scrollBy(0, speed);
+      place();
+      frame = requestAnimationFrame(follow);
+    };
+    const move = ({ clientY }) => {
+      pointer = clientY;
+      if (moving || Math.abs(pointer - startY) < 5) return;
+      moving = true;
+      list.classList.add("sorting");
+      card.classList.add("dragged");
+      // Keep the card under the pointer although those above it shrank.
+      this.scrollBy(0, card.getBoundingClientRect().top + offset - pointer);
+      follow();
+    };
+    const finish = (keep) => {
+      cancelAnimationFrame(frame);
+      for (const [name, listener] of listeners) grip.removeEventListener(name, listener);
+      window.removeEventListener("keydown", escape, true);
+      this.dragging = false;
+      if (!moving) return;
+      const order = [...list.children].map(({ dataset }) => dataset.id);
+      if (keep) this.reorder(order, card.dataset.id);
+      else this.render();
+    };
+    const escape = (key) => {
+      if (key.key !== "Escape") return;
+      key.preventDefault();
+      finish(false);
+    };
+    const listeners = [
+      ["pointermove", move],
+      ["pointerup", () => finish(true)],
+      ["pointercancel", () => finish(false)],
+      ["lostpointercapture", () => finish(false)],
+    ];
+    for (const [name, listener] of listeners) grip.addEventListener(name, listener);
+    window.addEventListener("keydown", escape, true);
+  }
+
+  /* Show and store a new order; moved is the id of the card to keep in view. */
+  async reorder(order, moved) {
+    const before = this.data.automations.map(({ id }) => id);
+    const changed = order.some((id, index) => id !== before[index]);
+    if (changed) this.data.automations.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+    this.render();
+    const index = order.indexOf(moved);
+    const grip = this.byId(`grip-${index}`);
+    grip?.focus({ preventScroll: true });
+    grip?.closest("section").scrollIntoView({ block: "nearest" });
+    if (!changed) return;
+    try {
+      await this.call("reorder", { order });
+      this.toast(`${this.data.automations[index].name}: ${index + 1}. z ${order.length}`, () => this.reorder(before, moved));
+    } catch (error) {
+      await this.load();
+      this.toast(this.explain(error));
+    }
   }
 
   /* What the automation did last, or why it did nothing. */
@@ -411,7 +520,7 @@ ${this.data.errors[automation.id] ? '<p class="warn">Tlačítko se nepodařilo p
       }[last.result];
       lines.push([["on", "already_on", "button"].includes(last.result) ? "mute" : "warn", `Naposledy ${timeText(last.at)}: ${text}`]);
     }
-    return lines.map(([kind, text]) => `<p class="${kind}" style="margin:10px 0 0">${esc(text)}</p>`).join("");
+    return lines.map(([kind, text]) => `<p class="${kind}">${esc(text)}</p>`).join("");
   }
 
   editor() {
@@ -1073,6 +1182,18 @@ ${
   }
 
   onKey(event) {
+    const { grip } = event.target.dataset ?? {};
+    if (grip !== undefined && ["ArrowUp", "ArrowDown"].includes(event.key)) {
+      event.preventDefault();
+      const order = this.data.automations.map(({ id }) => id);
+      const from = Number(grip);
+      const to = from + (event.key === "ArrowUp" ? -1 : 1);
+      if (this.dragging || to < 0 || to >= order.length) return;
+      const [moved] = order.splice(from, 1);
+      order.splice(to, 0, moved);
+      this.reorder(order, moved);
+      return;
+    }
     const name = event.target.dataset?.picker;
     if (!name) return;
     const open = this.byId(`options-${name}`).innerHTML !== "";

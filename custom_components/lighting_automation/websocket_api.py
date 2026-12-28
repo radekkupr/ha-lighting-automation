@@ -29,6 +29,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_get)
     websocket_api.async_register_command(hass, ws_status)
     websocket_api.async_register_command(hass, ws_save)
+    websocket_api.async_register_command(hass, ws_reorder)
     websocket_api.async_register_command(hass, ws_delete)
 
 
@@ -193,6 +194,24 @@ async def ws_save(
         return
     await manager.async_put(config, msg.get("index"))
     connection.send_result(msg["id"], config)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/reorder",
+        vol.Required("order"): [str],
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_reorder(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Keep the automations in this order of ids."""
+    if (manager := _manager(hass, connection, msg)) is None:
+        return
+    await manager.async_reorder(msg["order"])
+    connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command(
