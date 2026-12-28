@@ -152,7 +152,10 @@ nav button{text-align:left;border-color:transparent;background:none;width:100%}
 nav small,label small{display:block;color:var(--mute);font-size:12px}
 nav .current{background:var(--soft);border-color:var(--acc)}
 nav .add{border-color:var(--line);text-align:center;margin-top:8px}
-nav .menu{display:none}
+.bar,.expand{display:none}
+.items{display:flex;flex-direction:column;gap:6px}
+.item{display:flex;align-items:center;border-radius:10px}
+.item>button:first-child{flex:1;overflow-wrap:anywhere}
 svg{width:24px;height:24px;fill:currentColor;display:block}
 main{padding:28px clamp(16px,3.5cqw,48px) 0;max-width:1060px;width:100%;display:flex;flex-direction:column}
 h1{font-size:24px;line-height:1.1;margin:0 0 6px}
@@ -173,14 +176,16 @@ p{margin:0 0 14px;max-width:66ch}
 .list{margin-top:18px;font-size:12px}
 .list .card{padding:12px 14px;margin-bottom:12px}
 .list h2{font-size:14px}.list p{margin:6px 0 0}.list ul{margin:6px 0 0}.list li{margin-bottom:2px}
-.list .top{flex-wrap:nowrap;align-items:center}.list .top>.row{justify-content:flex-end;gap:6px}
+.list .top{flex-wrap:nowrap;align-items:center}.list .top>.row,.actions{display:flex;justify-content:flex-end;gap:6px}
 .list .name{display:flex;gap:4px;align-items:center;flex:1;overflow-wrap:anywhere}
 .list button{min-height:36px;padding:4px 12px}
 .list .day{height:64px;margin:10px 0 4px}.list .day u,.list .hours{font-size:11px}
-.list .grip{flex:none;width:36px;padding:0;margin-left:-8px;border-color:transparent;background:none;color:var(--mute);cursor:grab;touch-action:none;display:grid;place-items:center}
-.list .grip svg{width:20px;height:20px}
+.grip{flex:none;width:36px;padding:0;border-color:transparent;background:none;color:var(--mute);cursor:grab;touch-action:none;display:grid;place-items:center}
+.grip svg{width:20px;height:20px}
+.list .grip{margin-left:-8px}nav .grip{width:36px}
 .sorting{user-select:none;-webkit-user-select:none}
-.sorting .more{display:none}
+.sorting .more,.sorting .state{display:none}
+nav .dragged{background:var(--card)}
 .sorting .dragged{position:relative;z-index:3;opacity:1;border-color:var(--acc);box-shadow:0 8px 24px #0003}
 .sorting .dragged .grip{cursor:grabbing}
 .steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:18px 0 6px}
@@ -230,11 +235,23 @@ ul{padding-left:20px;margin:8px 0}li{margin-bottom:6px}
 #toast button{background:none;color:inherit;border:0;text-decoration:underline}
 @container (max-width:800px){
 .app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
-nav{flex-direction:row;overflow-x:auto;padding:10px 16px;border:0;border-bottom:1px solid var(--line)}
-nav b{display:none}nav button{flex:none;width:auto;white-space:nowrap}nav .add{margin:0}nav .menu.narrow{display:block}
-.steps button{font-size:12px}main{padding-top:20px}h1{font-size:22px}}
-@container (max-width:560px){.list .top{flex-wrap:wrap}.list .top>.row{width:100%}.sorting .top>.row{display:none}}
-@media(pointer:coarse){.list button{min-height:44px}.list .grip{width:44px}}
+nav,.wide{display:none}
+.bar{display:flex;align-items:center;gap:4px;position:sticky;top:0;z-index:4;min-height:56px;padding:6px 8px;background:var(--card);border-bottom:1px solid var(--line)}
+.bar b{flex:1;font-size:18px;padding:0 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar .icon{display:grid;place-items:center}
+main{padding-top:12px}[data-id]{scroll-margin-top:68px}
+.steps{margin-top:14px}.steps button{font-size:12px}
+.footer button{flex:1;min-height:48px}.footer{padding-bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+/* A card is one row that opens on a tap. */
+.list{margin-top:0}.list .card{padding:8px 10px;margin-bottom:8px}
+.list .top{flex-wrap:wrap;gap:4px 8px}.list .top>.row{display:contents}
+.list .name{min-height:44px;cursor:pointer}
+.list .expand{display:grid;place-items:center;width:44px;min-height:44px;margin-right:-6px;color:var(--mute);transition:transform .15s}
+.open .expand{transform:rotate(180deg)}
+.list .state p{margin:2px 0 4px}
+.actions{order:1;width:100%}.actions button{flex:1}
+.card:not(.open) .more,.card:not(.open) .actions,.sorting .actions,.sorting .expand,.sorting .switch{display:none}}
+@media(pointer:coarse){.list button{min-height:44px}.grip,nav .grip{width:44px}}
 /* Below 16 px an iPhone zooms the page when a field gets focus. */
 @supports(-webkit-touch-callout:none){input[type=text],input[type=number],input[type=time],input[type=search],select{font-size:16px!important}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}`;
@@ -259,8 +276,10 @@ class AutomationPanel extends HTMLElement {
     this.active = 0;
     this.openScene = 0;
     this.copying = false;
+    // Cards that are open on a narrow screen.
+    this.expanded = new Set();
     this.failure = "";
-    this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="app"><nav aria-label="Automatizace"></nav><main></main></div><div id="toast" role="status"></div>`;
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="app"><header class="bar"></header><nav aria-label="Automatizace"></nav><main></main></div><div id="toast" role="status"></div>`;
     this.shadowRoot.addEventListener("click", (event) => this.onClick(event));
     this.shadowRoot.addEventListener("input", (event) => this.onInput(event));
     this.shadowRoot.addEventListener("change", (event) => this.onChange(event));
@@ -311,7 +330,7 @@ class AutomationPanel extends HTMLElement {
 
   set narrow(narrow) {
     this._narrow = narrow;
-    this.$(".menu")?.classList.toggle("narrow", narrow);
+    this.$(".menu")?.classList.toggle("wide", !narrow);
   }
 
   $(selector) {
@@ -345,6 +364,7 @@ class AutomationPanel extends HTMLElement {
   render() {
     const focused = this.shadowRoot.activeElement?.id;
     const main = this.$("main");
+    this.renderBar();
     if (!this.data) {
       main.innerHTML = this.failure
         ? `<h1>Automatizace</h1><p class="warn">${esc(this.failure)}</p><div><button data-do="reload">Zkusit znovu</button></div>`
@@ -357,49 +377,68 @@ class AutomationPanel extends HTMLElement {
     if (focused) this.byId(focused)?.focus({ preventScroll: true });
   }
 
+  /* Takes the place of the side list on a narrow screen. */
+  renderBar() {
+    const icon = (action, label, path, extra = "") =>
+      `<button class="icon ${extra}" data-do="${action}" aria-label="${label}"><svg viewBox="0 0 24 24"><path d="${path}"/></svg></button>`;
+    this.$(".bar").innerHTML = this.draft
+      ? `${icon("overview", "Zpět na přehled", "M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z")}<b>${this.draft.id ? "Upravit" : "Nová automatizace"}</b>${this.draft.id ? '<button class="primary" data-do="save">Uložit</button>' : ""}`
+      : `${icon("menu", "Hlavní menu", "M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z", `menu ${this._narrow ? "" : "wide"}`)}<b>Automatizace</b>${this.data ? '<button class="primary" data-do="add">Přidat</button>' : ""}`;
+  }
+
   renderNav() {
     const item = (action, index, name, note, current) =>
       `<button data-do="${action}" data-index="${index}" class="${current ? "current" : ""}">${esc(name)}<small>${note}</small></button>`;
     this.$("nav").innerHTML =
-      `<button class="menu ${this._narrow ? "narrow" : ""}" data-do="menu" aria-label="Hlavní menu"><svg viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg></button><b>Automatizace</b>` +
+      "<b>Automatizace</b>" +
       item("overview", 0, "Přehled", "Všechny automatizace", !this.draft) +
-      this.data.automations
-        .map((automation, index) =>
-          item(
-            "edit",
-            index,
-            automation.name,
-            automation.enabled ? "Zapnuto" : "Vypnuto",
-            this.draft?.id === automation.id,
-          ),
+      `<div class="items">${this.data.automations
+        .map(
+          ({ id, name, enabled }, index) =>
+            `<div class="item" data-id="${esc(id)}">${item("edit", index, name, enabled ? "Zapnuto" : "Vypnuto", this.draft?.id === id)}${this.grip("nav", index)}</div>`,
         )
-        .join("") +
+        .join("")}</div>` +
       '<button class="add" data-do="add">Přidat automatizaci</button>';
   }
 
   overview() {
-    const { automations } = this.data;
-    const grip = (name, index) =>
-      `<button class="grip" id="grip-${index}" data-grip="${index}" title="Přetáhni na nové místo" aria-label="Přesunout ${esc(name)}, šipkou nahoru nebo dolů"><svg viewBox="0 0 24 24"><path d="M8 5h3v3H8zm5 0h3v3h-3zM8 10.5h3v3H8zm5 0h3v3h-3zM8 16h3v3H8zm5 0h3v3h-3z"/></svg></button>`;
-    const cards = automations.map(
-      (automation, index) => `<section class="card ${automation.enabled ? "" : "off"}" data-id="${esc(automation.id)}">
-<div class="top"><div class="name">${automations.length > 1 ? grip(automation.name, index) : ""}<div><h2>${esc(automation.name)}</h2><span class="mute">${esc(automation.devices.map((id) => this.nameOf("devices", id)).join(", "))}</span></div></div>
+    const cards = this.data.automations.map(
+      (automation, index) => `<section class="card ${automation.enabled ? "" : "off"} ${this.expanded.has(automation.id) ? "open" : ""}" data-id="${esc(automation.id)}">
+<div class="top"><div class="name">${this.grip("card", index)}<div><h2>${esc(automation.name)}</h2><span class="mute">${esc(automation.devices.map((id) => this.nameOf("devices", id)).join(", "))}</span></div></div>
 <div class="row"><label class="switch"><input type="checkbox" id="enabled-${index}" data-enable="${index}" ${automation.enabled ? "checked" : ""} aria-label="${esc(automation.name)} zapnuto"></label>
-<button data-do="edit" data-index="${index}">Upravit</button><button data-do="duplicate" data-index="${index}">Duplikovat</button><button data-do="delete" data-index="${index}">Smazat</button></div></div>
-<div class="more">${this.data.errors[automation.id] ? '<p class="warn">Tlačítko se nepodařilo připojit. Odeber ho v kroku Spouštěč a přidej znovu.</p>' : ""}
-<div id="status-${index}">${this.statusLines(automation)}</div>${this.dayChart(automation)}${this.summary(automation)}</div></section>`,
+<button class="icon expand" data-do="expand" aria-expanded="${this.expanded.has(automation.id)}" aria-label="Podrobnosti: ${esc(automation.name)}"><svg viewBox="0 0 24 24"><path d="M7.4 8.6L12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg></button>
+<div class="actions"><button data-do="edit" data-index="${index}">Upravit</button><button data-do="duplicate" data-index="${index}">Duplikovat</button><button data-do="delete" data-index="${index}">Smazat</button></div></div></div>
+<div class="state">${this.data.errors[automation.id] ? '<p class="warn">Tlačítko se nepodařilo připojit. Odeber ho v kroku Spouštěč a přidej znovu.</p>' : ""}
+<div id="status-${index}">${this.statusLines(automation)}</div></div><div class="more">${this.dayChart(automation)}${this.summary(automation)}</div></section>`,
     );
-    return `<div class="top"><h1>Automatizace</h1><button class="primary" data-do="add">Přidat automatizaci</button></div>
+    return `<div class="top wide"><h1>Automatizace</h1><button class="primary" data-do="add">Přidat automatizaci</button></div>
 <div class="list">${cards.join("") || "<p>Zatím tu nic není. Začni tlačítkem Přidat automatizaci.</p>"}</div>`;
+  }
+
+  /* Open or close a card on a narrow screen. */
+  expand(card) {
+    const button = card.querySelector(".expand");
+    if (!button.offsetParent) return;
+    const open = card.classList.toggle("open");
+    button.setAttribute("aria-expanded", open);
+    if (open) this.expanded.add(card.dataset.id);
+    else this.expanded.delete(card.dataset.id);
   }
 
   /* Order of the automations */
 
-  /* Drag a card by its grip. The cards shrink to their headers meanwhile. */
+  /* The handle of an automation in one of the two lists, "card" or "nav". */
+  grip(list, index) {
+    const { automations } = this.data;
+    if (automations.length < 2) return "";
+    return `<button class="grip" id="${list}-grip-${index}" data-grip="${index}" title="Přetáhni na nové místo" aria-label="Přesunout ${esc(automations[index].name)}, šipkou nahoru nebo dolů"><svg viewBox="0 0 24 24"><path d="M8 5h3v3H8zm5 0h3v3h-3zM8 10.5h3v3H8zm5 0h3v3h-3zM8 16h3v3H8zm5 0h3v3h-3z"/></svg></button>`;
+  }
+
+  /* Drag an automation by its grip. Cards shrink to their headers meanwhile. */
   grab(event) {
     const grip = event.target.closest?.("[data-grip]");
     if (!grip || event.button || this.dragging) return;
-    const card = grip.closest("section");
+    const card = grip.closest("[data-id]");
     const list = card.parentElement;
     const offset = event.clientY - card.getBoundingClientRect().top;
     const startY = event.clientY;
@@ -423,7 +462,7 @@ class AutomationPanel extends HTMLElement {
     };
     const follow = () => {
       const { top, bottom } = this.getBoundingClientRect();
-      const speed = pointer < top + 60 ? -10 : pointer > bottom - 60 ? 10 : 0;
+      const speed = pointer < top + 90 ? -10 : pointer > bottom - 60 ? 10 : 0;
       if (speed) this.scrollBy(0, speed);
       place();
       frame = requestAnimationFrame(follow);
@@ -445,7 +484,7 @@ class AutomationPanel extends HTMLElement {
       this.dragging = false;
       if (!moving) return;
       const order = [...list.children].map(({ dataset }) => dataset.id);
-      if (keep) this.reorder(order, card.dataset.id);
+      if (keep) this.reorder(order, card.dataset.id, grip.id);
       else this.render();
     };
     const escape = (key) => {
@@ -463,20 +502,20 @@ class AutomationPanel extends HTMLElement {
     window.addEventListener("keydown", escape, true);
   }
 
-  /* Show and store a new order; moved is the id of the card to keep in view. */
-  async reorder(order, moved) {
+  /* Show and store a new order. The grip that moved an automation keeps focus. */
+  async reorder(order, moved, grip) {
     const before = this.data.automations.map(({ id }) => id);
     const changed = order.some((id, index) => id !== before[index]);
     if (changed) this.data.automations.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
     this.render();
     const index = order.indexOf(moved);
-    const grip = this.byId(`grip-${index}`);
-    grip?.focus({ preventScroll: true });
-    grip?.closest("section").scrollIntoView({ block: "nearest" });
+    const target = this.byId(grip.replace(/\d+$/, index));
+    target?.focus({ preventScroll: true });
+    target?.closest("[data-id]").scrollIntoView({ block: "nearest" });
     if (!changed) return;
     try {
       await this.call("reorder", { order });
-      this.toast(`${this.data.automations[index].name}: ${index + 1}. z ${order.length}`, () => this.reorder(before, moved));
+      this.toast(`${this.data.automations[index].name}: ${index + 1}. z ${order.length}`, () => this.reorder(before, moved, grip));
     } catch (error) {
       await this.load();
       this.toast(this.explain(error));
@@ -1018,12 +1057,20 @@ ${
     const { picker } = event.target.dataset;
     if (picker && !this.byId(`options-${picker}`).innerHTML) this.showOptions(picker);
     const target = event.target.closest("[data-do]");
-    if (!target) return;
+    if (!target) {
+      // The whole name opens the card where there is a button for it.
+      const name = event.target.closest(".name");
+      if (name && !event.target.closest(".grip")) this.expand(name.closest("section"));
+      return;
+    }
     const index = Number(target.dataset.index);
     const { automations } = this.data ?? {};
     switch (target.dataset.do) {
       case "menu":
         this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }));
+        break;
+      case "expand":
+        this.expand(target.closest("section"));
         break;
       case "reload":
         await this.load();
@@ -1191,7 +1238,7 @@ ${
       if (this.dragging || to < 0 || to >= order.length) return;
       const [moved] = order.splice(from, 1);
       order.splice(to, 0, moved);
-      this.reorder(order, moved);
+      this.reorder(order, moved, event.target.id);
       return;
     }
     const name = event.target.dataset?.picker;
